@@ -19,7 +19,7 @@ test('one phone scores, another watches, takes over, and a clash keeps both vers
   const id = url.split('/').pop()!
 
   // A visitor without the passcode watches it live.
-  const two = await browser.newContext()
+  const two = await browser.newContext({ reducedMotion: 'reduce' })
   const b = await two.newPage()
   await b.goto('/')
   await b.getByRole('link', { name: /Live now/ }).click()

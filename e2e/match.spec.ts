@@ -112,6 +112,7 @@ test('editing a past ball recalculates, and flags what no longer fits', async ({
 })
 
 test('every page fits at phone, tablet and laptop widths', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' }) // no opening film here; it has its own test
   await noServer(page)
   await page.goto('/settings')
   await page.getByRole('button', { name: 'Load demo data' }).click()
@@ -142,4 +143,20 @@ test('every page fits at phone, tablet and laptop widths', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Load demo data' })).toBeVisible()
   await page.goto('/')
   await expect(page.getByText('Empty dressing room')).toBeVisible()
+})
+
+test('the opening film ends on the home page, can be skipped, and stays away elsewhere', async ({ page }) => {
+  await noServer(page)
+  await page.goto('/')
+  await expect(page.getByTestId('intro')).toBeVisible()
+  await expect(page.getByTestId('intro')).toBeHidden({ timeout: 15000 })
+  await expect(page.getByRole('heading', { level: 1, name: 'Choco Boyz' })).toBeVisible()
+  await page.reload()
+  await page.getByRole('button', { name: 'Skip' }).click()
+  await expect(page.getByTestId('intro')).toBeHidden({ timeout: 8000 })
+  await page.goto('/history')
+  await expect(page.getByTestId('intro')).toHaveCount(0)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await expect(page.getByTestId('intro')).toHaveCount(0)
 })
