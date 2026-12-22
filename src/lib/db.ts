@@ -79,6 +79,30 @@ db.version(1).stores({
   likes: 'id, momentId', settings: 'key, dirty', copies: 'id, matchId',
 })
 
+/**
+ * The database saves a moment after the score is shown. Until it has, the newest state of the match also stands in
+ * localStorage, which is written at once, so that closing or refreshing the page straight after a tap loses no ball.
+ */
+type LastBall = Pick<Match, 'id' | 'events' | 'updatedAt' | 'status' | 'owner'>
+const LAST_BALL = 'cb-last-ball'
+export function holdBall({ id, events, updatedAt, status, owner }: LastBall) {
+  try { localStorage.setItem(LAST_BALL, JSON.stringify({ id, events, updatedAt, status, owner } satisfies LastBall)) } catch { /* storage full or blocked: the database still saves */ }
+}
+export function releaseBall() {
+  try { localStorage.removeItem(LAST_BALL) } catch { /* nothing was held */ }
+}
+// Runs before the first query of the app is answered.
+db.on('ready', async () => {
+  try {
+    const held = JSON.parse(localStorage.getItem(LAST_BALL) ?? 'null') as LastBall | null
+    if (!held) return
+    const { id, ...ball } = held
+    const match = await db.matches.get(id)
+    if (match && match.updatedAt < ball.updatedAt) await db.matches.update(id, { ...ball, dirty: 1 })
+    releaseBall()
+  } catch (e) { console.error('Could not bring back the last ball', e) }
+})
+
 /** Works on plain http too, where crypto.randomUUID is missing. */
 export function uuid(): string {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
