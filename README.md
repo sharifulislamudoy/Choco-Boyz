@@ -1,1 +1,119 @@
-# Choco-Boyz
+# Choco Boyz Cricket
+
+The Friday cricket app: a landing page for the group, and ball-by-ball scoring that works with no internet at the ground. It installs on a phone like a normal app.
+
+- **Score a match:** players → drag into teams → overs → toss → openers → play
+- **Everything else is worked out:** strike, overs, extras, free hits, scorecards, Player of the Match, rankings
+- **Fix mistakes:** unlimited undo, and any past ball can be edited
+- **Share:** scorecard as an image, photos with likes, live score on every phone
+
+## Try it on your computer
+
+You need [Node.js](https://nodejs.org) 22 or newer.
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://localhost:5173. It runs in **Local mode**: everything is stored in that browser only. Settings → **Load demo data** fills it with pretend matches, and the same button removes them.
+
+To try the shared version too, run `npm run dev:api` in a second terminal and reload. That starts a temporary database that is empty again after each restart. The passcode is `friday`.
+
+## Put it online (about 20 minutes)
+
+You need free accounts at GitHub (where this code is), Neon (the database), Cloudinary (the photos) and Vercel (the website). You can deploy with Vercel alone first; the app then runs in Local mode until the rest is added.
+
+### 1. Database: Neon
+
+1. Sign up at [neon.tech](https://neon.tech) and create a project. Choose the region closest to you, such as Singapore.
+2. Click **Connect**, keep **Connection pooling** switched on, and copy the connection string. It starts with `postgresql://` and contains `-pooler`.
+3. In this folder, copy `.env.example` to a new file called `.env` and paste the string after `DATABASE_URL=`.
+4. Create the tables:
+
+   ```bash
+   npm run db:migrate
+   ```
+
+   It should answer `Database is ready.`
+
+### 2. Group passcode
+
+```bash
+npm run hash-passcode
+```
+
+Type a passcode of at least 8 characters. It prints two lines, `GROUP_PASSCODE_HASH` and `SESSION_SECRET`. Paste both into `.env`. The passcode itself is never stored, so remember it. Anyone who has it can score, add photos and delete.
+
+### 3. Photos: Cloudinary
+
+1. Sign up at [cloudinary.com](https://cloudinary.com).
+2. Open **Settings → API Keys** and copy the cloud name, API key and API secret into `.env`.
+
+### 4. Website: Vercel
+
+1. Sign up at [vercel.com](https://vercel.com) with your GitHub account.
+2. **Add New → Project**, then import this repository. Leave the build settings as they are.
+3. Open **Environment Variables** and add all six lines from your `.env`.
+4. Press **Deploy**. If you add or change variables later, redeploy once.
+5. In the project's **Settings → Functions**, choose the region closest to your Neon database.
+
+Open the site, press **Start Match** and enter the passcode. Each phone needs it only once every 90 days.
+
+Never upload `.env` to GitHub. It is already ignored.
+
+### 5. Install on a phone
+
+- **Android (Chrome):** press **Install App**.
+- **iPhone (Safari):** press **Install App** and follow the steps: Share → Add to Home Screen. Apple does not let websites install with one button.
+
+Open it once with internet before going to the ground. After that it works in airplane mode.
+
+## Good to know
+
+- **Only one phone scores at a time.** Others watch live, about 5 seconds behind. Someone else can press **Take over scoring**.
+- **If two phones score the same match** because one was offline, the app shows both versions and you choose. The other one is kept under Settings → Saved copies.
+- **Backup:** Settings → Export saves everything in one file.
+- **Changing the passcode:** run `npm run hash-passcode` again, update both values in Vercel and redeploy. Every phone is then logged out.
+
+## Choices made where the brief was open
+
+| Topic | What the app does |
+|---|---|
+| Abandoned match | No result and no Player of the Match, but runs and wickets count in stats |
+| Common player | Bats and bowls for both teams. Cannot bowl or field while batting. Coming in to bat mid-over means someone else finishes the over. Not counted as winning or losing |
+| Nobody allowed to bowl | Normal limits apply, with a "Bend the rule" button so the match never gets stuck |
+| Part-overs | Count as one of a bowler's overs |
+| Hat-trick | Three wicket balls in a row by the same bowler. A wide in between breaks it |
+| Penalty runs | Added to the batting team |
+| Super Over | One over, two wickets, and the team that batted second bats first. If tied again, you may play another |
+| Byes, or a wicket on byes | Only run out and obstructing are offered |
+| Player of the Match | Level on points: the winning side first, then more runs |
+| "Overs" on profiles | Shown as 6-ball overs, whatever the match used |
+| Deleting a player | Possible only before their first match. After that they can be archived |
+| Balance teams | Uses average points per match. New players count as 25 |
+
+Ranking points are in [`src/engine/points.config.ts`](src/engine/points.config.ts).
+
+## For developers
+
+| Command | Does |
+|---|---|
+| `npm test` | Scoring engine and API tests (the API runs on an in-memory Postgres) |
+| `npm run e2e` | Browser tests: a full offline match, editing, layout at three widths, syncing between two phones. First time: `npx playwright install chromium` |
+| `npm run typecheck`, `npm run lint` | Static checks |
+| `npm run db:generate` | New migration after changing `server/schema.ts` |
+
+```
+src/engine    Pure scoring logic. A match is a list of events; every number is replayed from it
+src/lib       IndexedDB, syncing, stores, share image, backup
+src/setup     Start Match steps
+src/score     Live scoring
+src/landing   Landing page and 3D ball
+server, api   Hono API, Drizzle schema, validation, login
+drizzle       Database migrations
+```
+
+The device writes each ball to IndexedDB first and syncs afterwards. A push sends only the events after the last ones the server confirmed, so retries, undo and edits cannot create duplicates.
+
+App icons and small logos are made from the two original logos by `python3 scripts/brand.py`.

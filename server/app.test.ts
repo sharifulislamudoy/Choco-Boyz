@@ -1,0 +1,134 @@
+import { PGlite } from '@electric-sql/pglite'
+import { drizzle } from 'drizzle-orm/pglite'
+import { migrate } from 'drizzle-orm/pglite/migrator'
+import { randomUUID } from 'node:crypto'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { createApp, type Db } from './app.js'
+import { checkPasscode, createSession, hashPasscode, validSession } from './auth.js'
+import * as schema from './schema.js'
+
+const SECRET = 'x'.repeat(40)
+const HASH = hashPasscode('friday-night')
+let app: ReturnType<typeof createApp>
+let cookie = ''
+const call = async (method: string, path: string, json?: unknown, opts: { auth?: boolean; ip?: string } = {}) => {
+  const res = await app.request(`/api${path}`, {
+    method,
+    headers: { ...(json === undefined ? {} : { 'content-type': 'application/json' }), ...(opts.auth === false ? {} : { cookie }), 'x-real-ip': opts.ip ?? '1.1.1.1' },
+    body: json === undefined ? undefined : JSON.stringify(json),
+  })
+  return { status: res.status, headers: res.headers, body: (await res.json()) as any } // eslint-disable-line @typescript-eslint/no-explicit-any
+}
+const ids = Array.from({ length: 4 }, () => randomUUID())
+const player = (id: string) => ({ id, name: `P ${id.slice(0, 4)}`, nickname: '', photo: null, jersey: '7', role: 'Batter', batting: 'Right', bowling: 'None', archived: false, deleted: false })
+const rules = { overs: 2, maxOversPerBowler: 1, ballsPerOver: 6, lbw: false, byes: true, legByes: false, freeHit: true, wideRuns: 1, noBallRuns: 1, bouncerLimit: 1, lastBatterAlone: false }
+const setup = { teams: [{ name: 'A', color: '#ffffff', players: ids.slice(0, 2) }, { name: 'B', color: '#000000', players: ids.slice(2) }], rules, toss: { winner: 0, decision: 'bat' }, battingFirst: 0 }
+const start = () => ({ id: randomUUID(), type: 'innings_start', batting: 0, striker: ids[0], nonStriker: ids[1], bowler: ids[2] })
+const ball = (runs: number) => ({ id: randomUUID(), type: 'ball', extra: 'none', runs, boundary: false })
+type Ev = ReturnType<typeof start> | ReturnType<typeof ball>
+const put = (id: string, device: string, events: Ev[], from = 0) =>
+  call('PUT', `/matches/${id}`, { deviceId: device, createdAt: Date.now(), status: 'live', setup, from, previousId: from ? events[from - 1]!.id : null, events: events.slice(from) })
+const stored = async (id: string) => (await call('GET', '/bootstrap')).body.matches.find((m: { id: string }) => m.id === id)
+
+beforeAll(async () => {
+  const db = drizzle(new PGlite(), { schema })
+  await migrate(db, { migrationsFolder: 'drizzle' })
+  app = createApp({ db: db as unknown as Db, passcodeHash: HASH, sessionSecret: SECRET, secureCookies: true, cloudinary: { cloud: 'c', key: 'k', secret: 's' }, upload: async (_c, kind, id) => `https://res.cloudinary.com/c/${kind}/${id}.webp` })
+  const res = await call('POST', '/login', { passcode: 'friday-night' })
+  expect(res.status).toBe(200)
+  const set = res.headers.get('set-cookie')!
+  expect(set).toMatch(/HttpOnly/)
+  expect(set).toMatch(/Secure/)
+  expect(set).toMatch(/SameSite=Strict/)
+  cookie = set.split(';')[0]!
+  for (const id of ids) expect((await call('PUT', `/players/${id}`, player(id))).status).toBe(200)
+}, 60000)
+
+describe('access', () => {
+  it('checks passcodes and sessions', () => {
+    expect(checkPasscode('friday-night', HASH)).toBe(true)
+    expect(checkPasscode('friday', HASH)).toBe(false)
+    const s = createSession(SECRET, HASH)
+    expect(validSession(s, SECRET, HASH)).toBe(true)
+    expect(validSession(s.replace(/^\d/, '9'), SECRET, HASH)).toBe(false)
+    expect(validSession(s, SECRET, hashPasscode('new one'))).toBe(false)
+    expect(validSession(createSession(SECRET, HASH, 0), SECRET, HASH)).toBe(false)
+  })
+  it('refuses every write without a login', async () => {
+    const id = randomUUID()
+    for (const [m, p] of [['PUT', `/players/${id}`], ['PUT', '/team-names'], ['PUT', '/settings/houseRules'], ['PUT', `/matches/${id}`], ['POST', `/matches/${id}/lock`], ['DELETE', `/matches/${id}`], ['POST', '/photos'], ['PUT', `/moments/${id}`]] as const)
+      expect((await call(m, p, {}, { auth: false })).status, `${m} ${p}`).toBe(401)
+    expect((await call('GET', '/bootstrap', undefined, { auth: false })).status).toBe(200)
+  })
+  it('slows down passcode guessing', async () => {
+    const codes = []
+    for (let i = 0; i < 12; i++) codes.push((await call('POST', '/login', { passcode: 'nope' }, { ip: '9.9.9.9' })).status)
+    expect(codes.slice(0, 10).every((x) => x === 401)).toBe(true)
+    expect(codes.at(-1)).toBe(429)
+  })
+  it('answers "not configured" without a database', async () => {
+    const bare = createApp({ db: null, passcodeHash: undefined, sessionSecret: undefined, cloudinary: null, secureCookies: true })
+    expect(await (await bare.request('/api/health')).json()).toEqual({ database: false, photos: false, loggedIn: false })
+    expect((await bare.request('/api/bootstrap')).status).toBe(501)
+  })
+})
+
+describe('matches', () => {
+  it('appends, retries, undoes and edits without duplicates', async () => {
+    const id = randomUUID()
+    const events: Ev[] = [start(), ball(1), ball(2)]
+    expect((await put(id, 'device-one', events)).status).toBe(200)
+    events.push(ball(3))
+    expect((await put(id, 'device-one', events, 3)).status).toBe(200)
+    expect((await put(id, 'device-one', events, 3)).status).toBe(200)
+    expect((await stored(id)).events).toEqual(events)
+    const shorter = events.slice(0, 2)
+    expect((await put(id, 'device-one', shorter, 2)).status).toBe(200)
+    expect((await stored(id)).events).toEqual(shorter)
+    const other = [start(), ball(1), ball(1)]
+    expect((await put(id, 'device-one', other, 2)).status).toBe(409)
+  })
+  it('lets one device score until another takes over', async () => {
+    const id = randomUUID()
+    const events: Ev[] = [start(), ball(1)]
+    await put(id, 'device-one', events)
+    const locked = await put(id, 'device-two', [...events, ball(6)])
+    expect(locked.status).toBe(423)
+    expect(locked.body.match.events).toEqual(events)
+    expect((await call('POST', `/matches/${id}/lock`, { deviceId: 'device-two' })).body.match.owner).toBe('device-two')
+    expect((await put(id, 'device-two', [...events, ball(6)], 2)).status).toBe(200)
+    expect((await put(id, 'device-one', [...events, ball(4)], 2)).status).toBe(423)
+    expect((await call('GET', '/live', undefined, { auth: false })).body.matches.some((m: { id: string }) => m.id === id)).toBe(true)
+  })
+  it('rejects malformed events', async () => {
+    const res = await call('PUT', `/matches/${randomUUID()}`, { deviceId: 'device-one', createdAt: 1, status: 'live', setup, from: 0, previousId: null, events: [{ id: randomUUID(), type: 'ball', extra: 'none', runs: 999 }] })
+    expect(res.status).toBe(400)
+  })
+  it('archives instead of deleting a player with history', async () => {
+    await call('PUT', `/players/${ids[0]}`, { ...player(ids[0]!), deleted: true })
+    const p = (await call('GET', '/bootstrap')).body.players.find((x: { id: string }) => x.id === ids[0])
+    expect(p).toMatchObject({ deleted: false, archived: true })
+  })
+})
+
+describe('moments', () => {
+  const moment = (id: string) => ({ id, photo: 'https://res.cloudinary.com/c/x.webp', width: 10, height: 10, caption: '', matchId: null, createdAt: 1, deleted: false })
+  it('counts a retried like once and a new like again', async () => {
+    const id = randomUUID()
+    await call('PUT', `/moments/${id}`, moment(id))
+    const like = { id: randomUUID(), momentId: id }
+    expect((await call('POST', '/likes', { likes: [like] }, { auth: false })).body.counts[id]).toBe(1)
+    expect((await call('POST', '/likes', { likes: [like] }, { auth: false })).body.counts[id]).toBe(1)
+    expect((await call('POST', '/likes', { likes: [{ id: randomUUID(), momentId: id }] }, { auth: false })).body.counts[id]).toBe(2)
+    const gone = { id: randomUUID(), momentId: randomUUID() }
+    expect((await call('POST', '/likes', { likes: [gone] }, { auth: false })).body).toEqual({ counts: {}, accepted: [gone.id] })
+  })
+  it('only accepts real images and our own photo host', async () => {
+    const webp = Buffer.concat([Buffer.from('RIFF0000WEBP'), Buffer.alloc(40)]).toString('base64')
+    expect((await call('POST', '/photos', { id: 'a', kind: 'moments', data: `data:image/webp;base64,${webp}` })).body.url).toContain('/moments/a')
+    const html = Buffer.from('<script>alert(1)</script>'.repeat(4)).toString('base64')
+    expect((await call('POST', '/photos', { id: 'a', kind: 'moments', data: `data:image/webp;base64,${html}` })).status).toBe(415)
+    const id = randomUUID()
+    expect((await call('PUT', `/moments/${id}`, { ...moment(id), photo: 'https://evil.example/x.png' })).status).toBe(400)
+  })
+})
