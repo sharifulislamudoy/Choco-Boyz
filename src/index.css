@@ -1,0 +1,130 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-display: 'Big Shoulders Variable', 'Arial Narrow', Impact, sans-serif;
+  --font-sans: 'Archivo Variable', system-ui, sans-serif;
+  --color-pit: #0d0b07;
+  --color-panel: #17130b;
+  --color-raise: #231c0f;
+  --color-line: #3d3119;
+  --color-cream: #fff8e1;
+  --color-dim: #b9ae93;
+  --color-gold: #f5c542;
+  --color-gold-hi: #fff1b8;
+  --color-gold-lo: #b8862b;
+  --color-bright: #ffd60a;
+  --color-amber: #ff9f0a;
+  --color-silver: #e8e8e8;
+  --color-steel: #8a8a8a;
+  --color-four: #2ed3ff;
+  --color-six: #b26bff;
+  --color-wicket: #ff3b3b;
+  --color-good: #2ee676;
+}
+
+@utility cut {
+  /* Bevelled corners, taken from the CB lettering. Browsers without corner-shape show small round corners. */
+  border-radius: 10px;
+  corner-shape: bevel;
+}
+@utility cut-sm {
+  border-radius: 6px;
+  corner-shape: bevel;
+}
+@utility hex {
+  clip-path: polygon(50% 0, 100% 25%, 100% 75%, 50% 100%, 0 75%, 0 25%);
+}
+@utility gold-metal {
+  background-image: linear-gradient(165deg, #fff1b8, #f5c542 38%, #b8862b 74%, #7a5518);
+}
+@utility silver-metal {
+  background-image: linear-gradient(165deg, #ffffff, #c9c9c9 38%, #8a8a8a 74%, #5c5c5c);
+}
+@utility bronze-metal {
+  background-image: linear-gradient(165deg, #ffd9b0, #d98b4b 40%, #96542a 78%, #5e3216);
+}
+@utility gold-text {
+  background-image: linear-gradient(175deg, #fff1b8 10%, #f5c542 45%, #b8862b 85%);
+  background-clip: text;
+  color: transparent;
+}
+@utility title {
+  font-family: var(--font-display);
+  font-weight: 850;
+  text-transform: uppercase;
+  line-height: 0.95;
+  letter-spacing: 0.005em;
+}
+@utility num {
+  font-variant-numeric: tabular-nums;
+}
+@utility wrap-x {
+  width: 100%;
+  max-width: 76rem;
+  margin-inline: auto;
+  padding-inline: 1rem;
+}
+
+@layer base {
+  html { background: #000; color-scheme: dark; -webkit-tap-highlight-color: transparent; }
+  body {
+    font-family: var(--font-sans);
+    color: var(--color-cream);
+    font-variant-numeric: tabular-nums;
+    min-height: 100dvh;
+    overflow-x: clip;
+  }
+  button, [role='button'], label { cursor: pointer; }
+  button, a { touch-action: manipulation; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 3px solid var(--color-bright); outline-offset: 2px; }
+  ::selection { background: var(--color-gold); color: #000; }
+  h1, h2, h3 { text-wrap: balance; }
+}
+
+@layer components {
+  .field {
+    @apply cut-sm min-h-12 w-full border border-line bg-black px-3 text-base text-cream placeholder:text-dim;
+  }
+  .field:focus { border-color: var(--color-gold); }
+
+  dialog.sheet {
+    margin: auto auto 0;
+    width: 100%;
+    max-width: 34rem;
+    max-height: 88dvh;
+    color: var(--color-cream);
+    background: var(--color-panel);
+    border: 1px solid var(--color-line);
+    border-bottom: 0;
+    border-radius: 18px 18px 0 0;
+    corner-shape: bevel;
+    padding: 0 0 env(safe-area-inset-bottom);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+  dialog.sheet::backdrop { background: rgb(0 0 0 / 0.72); }
+  dialog.sheet[open] { animation: rise 0.22s cubic-bezier(0.2, 0.9, 0.3, 1); }
+  @media (min-width: 768px) {
+    dialog.sheet { margin: auto; border: 1px solid var(--color-line); border-radius: 18px; }
+  }
+}
+
+@keyframes rise { from { transform: translateY(40px); opacity: 0; } }
+@keyframes burst-in {
+  0% { transform: scale(0.3) rotate(-8deg); opacity: 0; }
+  22% { transform: scale(1.12) rotate(2deg); opacity: 1; }
+  34% { transform: scale(1) rotate(0); }
+  72% { transform: scale(1.03); opacity: 1; }
+  100% { transform: scale(1.35); opacity: 0; }
+}
+@keyframes ray { 0% { transform: rotate(var(--a)) translateY(-4vmin) scaleY(0.1); opacity: 0; } 25% { opacity: 0.95; } 100% { transform: rotate(var(--a)) translateY(-62vmin) scaleY(1); opacity: 0; } }
+@keyframes wash { 0% { opacity: 0; } 20% { opacity: 0.6; } 100% { opacity: 0; } }
+@keyframes fall { from { transform: translate3d(0, -12vh, 0) rotate(0); } to { transform: translate3d(var(--dx), 112vh, 0) rotate(var(--r)); } }
+@keyframes float-heart { from { transform: translate(-50%, 0) scale(0.6); opacity: 1; } to { transform: translate(calc(-50% + var(--dx)), -90px) scale(1.5); opacity: 0; } }
+@keyframes pulse-op { 50% { opacity: 0.35; } }
+@keyframes spin-slow { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+}
