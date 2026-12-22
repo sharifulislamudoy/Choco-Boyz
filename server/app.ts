@@ -6,8 +6,10 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { HTTPException } from 'hono/http-exception'
 import type { z } from 'zod'
 import { checkPasscode, createSession, fingerprint, SESSION_SECONDS, validSession } from './auth.js'
+import { addPages } from './pages.js'
 import { type CloudinaryConfig, readImage, uploadPhoto } from './photos.js'
 import * as t from './schema.js'
+import { siteUrl } from './site.js'
 import * as v from './validation.js'
 
 export type Db = PgDatabase<PgQueryResultHKT, typeof t>
@@ -20,6 +22,8 @@ export interface AppConfig {
   cloudinary: CloudinaryConfig | null
   /** False only for local development on http. */
   secureCookies: boolean
+  /** Public address used in the sitemap and photo pages. */
+  site?: string
   upload?: typeof uploadPhoto
 }
 
@@ -27,9 +31,12 @@ const COOKIE = 'cb_session'
 const LIVE_WINDOW = 12 * 60 * 60 * 1000
 
 export function createApp(cfg: AppConfig) {
-  const app = new Hono().basePath('/api')
+  const root = new Hono()
+  // Shares its router with `root`, so the photo pages sit outside /api.
+  const app = root.basePath('/api')
   const ready = !!(cfg.db && cfg.passcodeHash && cfg.sessionSecret && cfg.sessionSecret.length >= 32)
   const db = cfg.db as Db
+  addPages(root, ready ? db : null, cfg.site ?? siteUrl())
   const secret = cfg.sessionSecret ?? ''
   const hash = cfg.passcodeHash ?? ''
 

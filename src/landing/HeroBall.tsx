@@ -1,5 +1,6 @@
 import { Component, lazy, type ReactNode, Suspense, useEffect, useRef, useState } from 'react'
 import { cx } from '../components/ui'
+import { afterIntro } from '../intro/state'
 
 const Ball3D = lazy(() => import('./Ball3D'))
 
@@ -32,12 +33,13 @@ export function HeroBall() {
   useEffect(() => {
     let idle = 0
     const later = window.requestIdleCallback ?? ((f: () => void) => window.setTimeout(f, 600))
-    const start = () => { idle = later(() => { if (canRender3D()) setOn(true) }) }
+    let gone = false
+    const start = () => void afterIntro.then(() => { if (gone) return; idle = later(() => { if (canRender3D()) setOn(true) }) })
     if (document.readyState === 'complete') start()
     else addEventListener('load', start, { once: true })
     const io = new IntersectionObserver(([e]) => setSeen(!!e?.isIntersecting))
     if (box.current) io.observe(box.current)
-    return () => { removeEventListener('load', start); (window.cancelIdleCallback ?? clearTimeout)(idle); io.disconnect() }
+    return () => { gone = true; removeEventListener('load', start); (window.cancelIdleCallback ?? clearTimeout)(idle); io.disconnect() }
   }, [])
   return (
     <div ref={box} className="relative aspect-square w-full" aria-hidden>

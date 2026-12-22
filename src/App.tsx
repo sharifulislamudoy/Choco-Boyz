@@ -3,6 +3,7 @@ import { Component, lazy, type ReactNode, Suspense, useEffect } from 'react'
 import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router'
 import { InstallHelp, LoginSheet, Toaster, UpdateToast } from './components/shell'
 import { buttonClass } from './components/ui'
+import { Intro } from './intro/Intro'
 import { Landing } from './landing/Landing'
 
 const Setup = lazy(() => import('./setup/Setup'))
@@ -51,6 +52,7 @@ class Guard extends Component<{ children: ReactNode }, { failed: boolean }> {
 export function App() {
   return (
     <Guard>
+      <Intro />
       <MotionConfig reducedMotion="user">
         <LazyMotion features={motionFeatures} strict>
           <BrowserRouter>

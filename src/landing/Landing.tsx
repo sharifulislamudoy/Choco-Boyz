@@ -23,7 +23,7 @@ export function Landing() {
   const { matches, loading } = useMatches()
   const people = usePlayers()
   useLivePoll(matches)
-  useEffect(() => { document.title = 'Choco Boyz Cricket' }, [])
+  useEffect(() => { document.title = 'Choco Boyz | Friday Cricket: Live Scores, Photos and Rankings' }, [])
   const live = matches.find((x) => x.status === 'live' && Date.now() - x.createdAt < 12 * 3600_000)
   return (
     <>
@@ -43,7 +43,7 @@ export function Landing() {
           <div className="wrap-x relative grid items-center gap-x-6 pb-10 md:min-h-[calc(100dvh-4rem)] md:grid-cols-[1.05fr_1fr] md:py-8">
             <div className="mx-auto -mb-10 w-[min(74vw,38dvh)] md:order-2 md:mb-0 md:w-full"><HeroBall /></div>
             <div className="relative text-center md:text-left">
-              <h1 className="title gold-text pb-2 text-[clamp(4.6rem,23vw,8rem)] leading-[0.82]! md:text-[clamp(7rem,13.5vw,12.5rem)]">Choco<br />Boyz</h1>
+              <h1 className="title gold-text pb-2 text-[clamp(4.6rem,23vw,8rem)] leading-[0.82]! md:text-[clamp(7rem,13.5vw,12.5rem)]">Choco{' '}<br />Boyz</h1>
               <p className="mt-3 text-lg font-semibold md:text-xl">Every Friday. One Pitch. No Mercy.</p>
               <div className="mt-6 flex flex-wrap justify-center gap-3 md:justify-start">
                 <Link to="/start" className={buttonClass('gold', 'min-h-14 px-7 text-lg')}><Play aria-hidden size={20} className="fill-black" />Start Match</Link>
@@ -65,7 +65,7 @@ export function Landing() {
       <footer className="border-t border-line py-10">
         <div className="wrap-x flex flex-col items-center gap-4 text-center md:flex-row md:text-left">
           <img src="/brand/hex.webp" alt="Choco Boyz cricket emblem" width={90} height={100} loading="lazy" />
-          <div className="md:mr-auto"><p className="title text-2xl">Choco Boyz</p><p className="text-dim">See you on Friday.</p></div>
+          <div className="md:mr-auto"><p className="title text-2xl">Choco Boyz</p><p className="max-w-lg text-dim">Choco Boyz is a group of friends who play cricket every Friday. See you on the pitch.</p></div>
           <SyncBadge /><Link to="/history" className="flex min-h-12 items-center px-2 font-semibold">History</Link><Link to="/settings" className="flex min-h-12 items-center px-2 font-semibold">Settings</Link>
         </div>
       </footer>

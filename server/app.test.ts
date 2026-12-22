@@ -6,6 +6,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { createApp, type Db } from './app.js'
 import { checkPasscode, createSession, hashPasscode, validSession } from './auth.js'
 import * as schema from './schema.js'
+import { googleCode } from './site.js'
 
 const SECRET = 'x'.repeat(40)
 const HASH = hashPasscode('friday-night')
@@ -33,7 +34,7 @@ const stored = async (id: string) => (await call('GET', '/bootstrap')).body.matc
 beforeAll(async () => {
   const db = drizzle(new PGlite(), { schema })
   await migrate(db, { migrationsFolder: 'drizzle' })
-  app = createApp({ db: db as unknown as Db, passcodeHash: HASH, sessionSecret: SECRET, secureCookies: true, cloudinary: { cloud: 'c', key: 'k', secret: 's' }, upload: async (_c, kind, id) => `https://res.cloudinary.com/c/${kind}/${id}.webp` })
+  app = createApp({ db: db as unknown as Db, passcodeHash: HASH, sessionSecret: SECRET, secureCookies: true, site: 'https://cb.example', cloudinary: { cloud: 'c', key: 'k', secret: 's' }, upload: async (_c, kind, id) => `https://res.cloudinary.com/c/${kind}/${id}.webp` })
   const res = await call('POST', '/login', { passcode: 'friday-night' })
   expect(res.status).toBe(200)
   const set = res.headers.get('set-cookie')!
@@ -108,6 +109,34 @@ describe('matches', () => {
     await call('PUT', `/players/${ids[0]}`, { ...player(ids[0]!), deleted: true })
     const p = (await call('GET', '/bootstrap')).body.players.find((x: { id: string }) => x.id === ids[0])
     expect(p).toMatchObject({ deleted: false, archived: true })
+  })
+})
+
+describe('search pages', () => {
+  const get = async (path: string) => { const r = await app.request(path); return { status: r.status, text: await r.text(), headers: r.headers } }
+  it('gives every photo a page and a sitemap entry, and drops deleted ones', async () => {
+    const id = randomUUID()
+    const photo = { id, photo: 'https://res.cloudinary.com/c/six.webp', width: 10, height: 10, caption: 'Big <b>six</b> </script>', matchId: null, createdAt: 1, deleted: false }
+    expect((await call('PUT', `/moments/${id}`, photo)).status).toBe(200)
+    const page = await get(`/photos/${id}`)
+    expect(page.status).toBe(200)
+    expect(page.text).toContain('Big &lt;b&gt;six&lt;/b&gt;')
+    expect(page.text).not.toContain('<b>six')
+    expect(page.text.match(/<\/script>/g)).toHaveLength(1)
+    expect((await get('/photos')).text).toContain(`/photos/${id}`)
+    const map = await get('/sitemap.xml')
+    expect(map.headers.get('content-type')).toContain('xml')
+    expect(map.text).toContain(`<loc>https://cb.example/photos/${id}</loc>`)
+    expect(map.text).toContain('<image:loc>https://res.cloudinary.com/c/six.webp</image:loc>')
+    await call('PUT', `/moments/${id}`, { ...photo, deleted: true })
+    expect((await get(`/photos/${id}`)).status).toBe(404)
+    expect((await get('/sitemap.xml')).text).not.toContain(id)
+    expect((await get('/photos/nonsense')).status).toBe(404)
+  })
+  it('reads the verification code in any form Google shows it', () => {
+    const code = 'abcDEF123_-xyz456'
+    for (const v of [code, ` ${code} `, `<meta name="google-site-verification" content="${code}" />`, `google-site-verification=${code}`]) expect(googleCode({ GOOGLE_SITE_VERIFICATION: v })).toBe(code)
+    expect(googleCode({ GOOGLE_SITE_VERIFICATION: '"><script>' })).toBeNull()
   })
 })
 

@@ -111,6 +111,7 @@ export function Moments() {
   const [files, setFiles] = useState<File[]>([])
   const [open, setOpen] = useState<number | null>(null)
   const [limit, setLimit] = useState(12)
+  const shared = useSession((s) => s.mode === 'shared')
   const noPhotoServer = useSession((s) => s.mode === 'shared' && !s.photos)
   const add = (tone: 'gold' | 'dark') => (
     <label className={cx(buttonClass(tone), 'focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-bright')}><ImagePlus aria-hidden size={20} />Add photos
@@ -124,12 +125,13 @@ export function Moments() {
       <ul className="columns-2 gap-2.5 md:columns-3 lg:columns-4">
         {moments.slice(0, limit).map((x, i) => (
           <m.li key={x.id} initial={{ opacity: 0, y: 30 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '0px 0px -40px' }} className="cut mb-2.5 break-inside-avoid overflow-hidden border border-line bg-pit">
-            <button type="button" className="block w-full" aria-label={`Open photo${x.caption ? `: ${x.caption}` : ''}`} onClick={() => setOpen(i)}><img src={x.photo} alt="" width={x.width} height={x.height} loading="lazy" className="h-auto w-full" /></button>
+            <button type="button" className="block w-full" aria-label={`Open photo${x.caption ? `: ${x.caption}` : ''}`} onClick={() => setOpen(i)}><img src={x.photo} alt={`${x.caption || 'Match moment'}, Choco Boyz cricket, ${formatDate(x.createdAt)}`} width={x.width} height={x.height} loading="lazy" className="h-auto w-full" /></button>
             <div className="flex items-center justify-between gap-1 pl-3"><p className="min-w-0 flex-1 truncate text-sm">{x.caption || <span className="text-dim">{formatDate(x.createdAt)}</span>}</p><Like moment={x} /></div>
           </m.li>
         ))}
       </ul>
       {moments.length > limit && <div className="mt-4 text-center"><Button tone="dark" onClick={() => setLimit(limit + 12)}>Show more</Button></div>}
+      {shared && moments.length > 0 && <p className="mt-4 text-center"><a href="/photos" className="inline-flex min-h-12 items-center font-bold text-gold underline underline-offset-4">All Choco Boyz photos</a></p>}
       {files.length > 0 && <Upload files={files} onClose={() => setFiles([])} />}
       {open !== null && <Viewer list={moments} index={Math.min(open, moments.length - 1)} setIndex={setOpen} />}
     </>
