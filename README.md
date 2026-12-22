@@ -49,7 +49,7 @@ Type a passcode of at least 8 characters. It prints two lines, `GROUP_PASSCODE_H
 
 1. Sign up at [vercel.com](https://vercel.com) with your GitHub account.
 2. **Add New → Project**, then import this repository. Leave the build settings as they are.
-3. Open **Environment Variables** and add all six names listed in `.env.example` with your values.
+3. Open **Environment Variables** and add the first six names listed in `.env.example` with your values.
 4. Press **Deploy**. If you add or change variables later, redeploy once.
 5. In the project's **Settings → Functions**, choose the region closest to your Neon database.
 
@@ -57,7 +57,18 @@ Open the site, press **Start Match** and enter the passcode. Each phone needs it
 
 Never upload `.env` to GitHub. It is already ignored.
 
-### 5. Install on a phone
+### 5. Google Search
+
+1. Open [Search Console](https://search.google.com/search-console), choose **URL prefix** and enter the site's address.
+2. Choose **HTML tag**. Copy the tag into Vercel as `GOOGLE_SITE_VERIFICATION`, redeploy, then press **Verify**.
+3. Under **Sitemaps**, add `sitemap.xml`.
+4. Paste the home page address into **URL inspection** and press **Request indexing**.
+
+Every shared photo gets its own page under `/photos` and is added to the sitemap by itself. A clear caption is what makes it findable. Deleting a photo removes it from both.
+
+With your own domain, also set `SITE_URL` to it.
+
+### 6. Install on a phone
 
 - **Android (Chrome):** press **Install App**.
 - **iPhone (Safari):** press **Install App** and follow the steps: Share → Add to Home Screen. Apple does not let websites install with one button.
