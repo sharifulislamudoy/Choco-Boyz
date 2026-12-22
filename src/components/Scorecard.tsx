@@ -81,11 +81,11 @@ function InningsCard({ s, inn, people }: { s: MatchState; inn: Innings; people: 
   )
 }
 
-/** Runs per over for both sides. Team identity is also carried by the legend and by hatching, not colour alone. */
+/** Runs per over for both sides. The first side is always the left bar of each pair, so colour is not the only cue. */
 export function OversChart({ s }: { s: MatchState }) {
   const [on, setOn] = useState<string | null>(null)
   const inns = s.innings.filter((i) => !i.superOver)
-  const overs = Math.max(...inns.map((i) => i.overs.length), 1)
+  const overs = Math.max(s.setup.rules.overs, 1)
   const max = Math.max(6, ...inns.flatMap((i) => i.overs.map((o) => o.runs)))
   const W = 640, H = 220, left = 30, bottom = 26, top = 12
   const slot = (W - left) / overs

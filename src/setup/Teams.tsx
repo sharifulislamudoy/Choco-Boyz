@@ -37,8 +37,8 @@ function Zone({ side, picked, onPlace, children, active }: { side: Side; picked:
   return (
     <section ref={setNodeRef} aria-label={`Team ${side + 1}`}
       className={cx('cut relative flex min-w-0 flex-col border-2 bg-pit p-2.5 transition-shadow', isOver ? 'border-bright shadow-[0_0_38px_#f5c54299]' : active ? 'border-gold' : 'border-line')}>
-      <div className="flex items-center gap-1.5">
-        <button type="button" aria-label={`Change color of ${team.name}`} onClick={() => setColors(true)} className="grid size-12 shrink-0 place-items-center">
+      <div className="flex items-center gap-1">
+        <button type="button" aria-label={`Change color of ${team.name}`} onClick={() => setColors(true)} className="-ml-1 grid h-12 w-10 shrink-0 place-items-center">
           <span className="hex block h-7 w-6" style={{ background: team.color }} />
         </button>
         <input aria-label={`Name of team ${side + 1}`} list="team-names" maxLength={24} value={team.name} onFocus={(e) => e.target.select()}
@@ -46,9 +46,9 @@ function Zone({ side, picked, onPlace, children, active }: { side: Side; picked:
             const known = names.find((n) => n.name === e.target.value)
             patchTeam(side, { name: e.target.value, ...(known ? { color: known.color } : {}) })
           }}
-          className="title min-h-12 w-full min-w-0 border-b border-line bg-transparent text-2xl text-cream focus:border-gold" />
-        <span className="title shrink-0 text-3xl text-gold" aria-label={`${team.players.length} players`}>{team.players.length}</span>
+          className="title min-h-12 w-full min-w-0 flex-1 border-b border-line bg-transparent text-xl md:text-2xl text-cream focus:border-gold" />
       </div>
+      <p className="num mt-1.5 text-xs font-semibold text-gold">{team.players.length} player{team.players.length === 1 ? '' : 's'}</p>
       <datalist id="team-names">{names.map((n) => <option key={n.id} value={n.name} />)}</datalist>
       <div className="mt-2 flex max-h-[34dvh] min-h-20 flex-1 flex-wrap content-start gap-1.5 overflow-y-auto">{children}</div>
       {picked && <Button tone="dark" className="mt-2 w-full px-1 text-sm" onClick={onPlace}>Put here</Button>}

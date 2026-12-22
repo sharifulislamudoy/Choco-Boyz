@@ -59,13 +59,13 @@ export function Landing() {
         <Section id="matches" tint>
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><h2 className="title text-5xl md:text-7xl">Recent matches</h2>{matches.length > 0 && <Link to="/history" className="flex min-h-12 items-center font-bold text-gold underline underline-offset-4">All matches</Link>}</div>
           {!loading && !matches.length && <Empty title="Nothing played yet" action={<Link to="/start" className={buttonClass()}>Start Match</Link>}>Your first result will show up here with its full scorecard.</Empty>}
-          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{matches.slice(0, 6).map((x) => <li key={x.id}><MatchCard match={x} people={people} /></li>)}</ul>
+          <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{matches.slice(0, 6).map((x) => <li key={x.id} className="min-w-0"><MatchCard match={x} people={people} /></li>)}</ul>
         </Section>
       </main>
       <footer className="border-t border-line py-10">
         <div className="wrap-x flex flex-col items-center gap-4 text-center md:flex-row md:text-left">
           <img src="/brand/hex.webp" alt="Choco Boyz cricket emblem" width={90} height={100} loading="lazy" />
-          <div className="mr-auto"><p className="title text-2xl">Choco Boyz</p><p className="text-dim">See you on Friday.</p></div>
+          <div className="md:mr-auto"><p className="title text-2xl">Choco Boyz</p><p className="text-dim">See you on Friday.</p></div>
           <SyncBadge /><Link to="/history" className="flex min-h-12 items-center px-2 font-semibold">History</Link><Link to="/settings" className="flex min-h-12 items-center px-2 font-semibold">Settings</Link>
         </div>
       </footer>
@@ -149,8 +149,8 @@ function PlayerCard({ p, c }: { p: Player; c?: ReturnType<typeof careers> extend
   return (
     <Link ref={ref} to={`/players/${p.id}`} onPointerMove={(e) => { if (e.pointerType !== 'mouse' || matchMedia('(prefers-reduced-motion: reduce)').matches) return; const r = e.currentTarget.getBoundingClientRect(); tilt((e.clientX - r.left) / r.width - 0.5, (e.clientY - r.top) / r.height - 0.5) }} onPointerLeave={() => tilt(0, 0)}
       className="cut relative block h-full overflow-hidden border border-line bg-panel p-3 text-center transition-transform duration-150 hover:border-gold">
-      {p.jersey && <span className="title num absolute right-3 top-2 text-4xl text-gold-lo" aria-label={`Jersey ${p.jersey}`}>{p.jersey}</span>}
-      <Avatar player={p} size={96} />
+      {p.jersey && <span className="title num absolute right-2.5 top-2 text-2xl text-gold-lo md:text-4xl" aria-label={`Jersey ${p.jersey}`}>{p.jersey}</span>}
+      <Avatar player={p} size={88} />
       <h3 className="title mt-2 truncate py-0.5 text-2xl">{p.name}</h3>
       <p className="mb-3 truncate text-sm text-dim">{p.nickname ? `“${p.nickname}” · ` : ''}{p.role}</p>
       <dl className="grid grid-cols-4 border-t border-line pt-2">{([['Mat', c?.matches], ['Runs', c?.runs], ['Wkt', c?.wickets], ['Ct', c?.catches]] as const).map(([t, v]) => <div key={t} className="flex flex-col-reverse"><dt className="text-xs text-dim">{t}</dt><dd className="title text-2xl text-gold"><CountUp to={v ?? 0} /></dd></div>)}</dl>

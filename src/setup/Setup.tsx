@@ -33,7 +33,7 @@ export default function Setup() {
   useEffect(() => {
     if (!rulesLoaded) void loadHouseRules().then((rules) => patch({ rules: { ...rules, maxOversPerBowler: defaultMaxOvers(rules.overs) }, rulesLoaded: true }))
   }, [rulesLoaded, patch])
-  useEffect(() => scrollTo(0, 0), [step])
+  useEffect(() => { scrollTo(0, 0) }, [step])
 
   return (
     <Page title={STEPS[step]!}>

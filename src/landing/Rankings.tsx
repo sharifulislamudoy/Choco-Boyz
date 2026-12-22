@@ -63,11 +63,11 @@ export function Rankings() {
             {rest.map((r) => (
               <m.li layout key={r.id}><Link to={`/players/${r.id}`} className="cut flex min-h-14 items-center gap-3 border border-line bg-pit px-3 hover:border-gold">
                 <span className="title num w-7 text-center text-2xl text-dim">{r.rank}</span><Avatar player={people.byId.get(r.id)} size={36} />
-                <span className="min-w-0 flex-1"><span className="block truncate font-bold">{people.name(r.id)}</span><span className="num block text-xs text-dim">{r.perMatch.toFixed(1)} a match · {r.matches} played</span></span>
+                <span className="min-w-0 flex-1"><span className="block truncate font-bold">{people.name(r.id)}</span><span className="num block truncate text-xs text-dim">{r.perMatch.toFixed(1)}/match · {r.matches} played</span></span>
                 <Move row={r} /><span className="title num w-14 text-right text-3xl text-gold">{r.points}</span></Link></m.li>
             ))}
           </ol>}
-          {!all && rows.length > 10 && <button type="button" onClick={() => setAll(true)} className={buttonClass('dark', 'mx-auto mt-4 flex')}>Show all {rows.length}</button>}
+          {!all && rows.length > 10 && <div className="mt-4 text-center"><button type="button" onClick={() => setAll(true)} className={buttonClass('dark')}>Show all {rows.length}</button></div>}
         </>
       )}
       {help && <HowPoints onClose={() => setHelp(false)} />}

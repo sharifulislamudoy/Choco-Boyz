@@ -122,13 +122,13 @@ function Header({ match, s, inn, saved }: { match: Match; s: MatchState; inn: In
         <Link to="/" aria-label="Leave scoring. The match is saved." className="-ml-2 grid size-12 shrink-0 place-items-center text-gold"><ArrowLeft aria-hidden /></Link>
         <img src="/brand/hex-sm.webp" alt="" width={30} height={33} />
         <p className="ml-1 min-w-0 flex-1 truncate text-sm font-bold">{teams[0].name} <span className="text-dim">v</span> {teams[1].name}</p>
-        {match.demo ? <span className="text-xs font-semibold text-dim">Demo match</span> : <SyncBadge saved={saved} />}
+        {match.demo ? <span className="text-xs font-semibold text-dim">Demo match</span> : <SyncBadge saved={saved && !match.dirty} />}
         <button type="button" aria-pressed={sound} aria-label="Sound" onClick={() => set({ sound: !sound })} className="-mr-2 grid size-12 shrink-0 place-items-center text-dim">{sound ? <Volume2 aria-hidden className="text-gold" /> : <VolumeX aria-hidden />}</button>
       </div>
-      {inn && (
+      {inn && s.phase !== 'finished' && (
         <div className="flex items-end justify-between gap-3" data-testid="score">
           <div className="min-w-0"><p className="truncate text-sm font-semibold text-dim">{teams[inn.batting].name}{inn.superOver && ' · Super Over'}</p>
-            <p className="title num text-6xl leading-[0.85] text-bright">{inn.runs}/{inn.wickets}</p></div>
+            <p className="title num pb-1.5 text-6xl text-bright">{inn.runs}/{inn.wickets}</p></div>
           <div className="shrink-0 text-right">
             <p className="title num text-3xl">{formatOvers(inn.legalBalls, per)}<span className="text-xl text-dim"> / {inn.oversLimit}</span></p>
             {chasing
@@ -156,7 +156,7 @@ function Live({ s, inn, people }: { s: MatchState; inn: Innings; people: People 
   return (
     <div className="space-y-2 lg:space-y-4">
       {inn.freeHit && <m.p initial={{ scale: 0.8 }} animate={{ scale: 1 }} className="cut title bg-amber py-1.5 text-center text-2xl text-black">Free hit</m.p>}
-      <table className="cut w-full table-fixed border border-line bg-pit text-sm">
+      <table className="cut w-full table-fixed border-separate border-spacing-0 overflow-hidden border border-line bg-pit text-sm">
         <thead><tr className="text-xs text-dim"><th className="w-[46%] px-2.5 pt-1.5 text-left font-semibold">Batting</th>{['R', 'B', '4s', '6s'].map((h) => <th key={h} className="px-1 pt-1.5 text-right font-semibold">{h}</th>)}<th className="w-[16%] px-2 pt-1.5 text-right font-semibold">SR</th></tr></thead>
         <tbody>{pair.map((id) => {
           const b = inn.batters.find((x) => x.id === id)!
@@ -182,7 +182,7 @@ function Pad({ s, inn, send, open, onUndo, canUndo }: { s: MatchState; inn: Inni
   const blocked = s.issues.length > 0
   const run = 'cut title num min-h-14 border text-4xl active:scale-95 transition-transform lg:min-h-16'
   const extra = 'cut min-h-12 border border-amber/70 bg-black px-0.5 text-sm font-bold leading-tight text-amber active:bg-raise'
-  const tool = 'cut flex min-h-12 items-center justify-center gap-1.5 border border-line bg-black px-1 text-sm font-bold active:bg-raise disabled:opacity-45'
+  const tool = 'cut flex min-h-12 items-center justify-center gap-1.5 whitespace-nowrap border border-line bg-black px-1 text-[0.8rem] font-bold active:bg-raise disabled:opacity-45'
   const score = (runs: number) => send({ type: 'ball', extra: 'none', runs, boundary: runs === 4 || runs === 6 })
   const look = (n: number) => (n === 4 ? 'border-four bg-four text-black' : n === 6 ? 'border-six bg-six text-black' : n === 0 ? 'border-line bg-raise' : 'border-gold bg-black text-bright')
   return (
@@ -201,7 +201,7 @@ function Pad({ s, inn, send, open, onUndo, canUndo }: { s: MatchState; inn: Inni
       </div>
       <div className="grid grid-cols-3 gap-1.5">
         <button type="button" className={tool} disabled={!canUndo} onClick={onUndo}><Undo2 aria-hidden size={18} />Undo</button>
-        <button type="button" className={tool} disabled={!inn.nonStriker} onClick={() => send({ type: 'swap' })}><ArrowLeftRight aria-hidden size={18} />Swap Strike</button>
+        <button type="button" className={tool} disabled={!inn.nonStriker} onClick={() => send({ type: 'swap' })}><ArrowLeftRight aria-hidden size={16} />Swap Strike</button>
         <button type="button" className={tool} onClick={() => open({ kind: 'more' })}><Ellipsis aria-hidden size={18} />More</button>
       </div>
     </fieldset>

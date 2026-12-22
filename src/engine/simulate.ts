@@ -43,7 +43,9 @@ export function simulateMatch(setup: MatchSetup, seed: number): MatchEvent[] {
       if (rand() < 0.03 && extra === 'none') ball.bouncer = true
       const willBeNoBall = ball.bouncer && inn!.bouncersThisOver >= setup.rules.bouncerLimit
       if (rand() < 0.09 && !willBeNoBall) {
-        const kinds = allowedDismissals(extra, inn!.freeHit, setup.rules)
+        const legal = allowedDismissals(extra, inn!.freeHit, setup.rules)
+        const common = legal.filter((k) => k !== 'hit_twice' && k !== 'obstructing')
+        const kinds = common.length && rand() < 0.96 ? common : legal
         const kind = pick(kinds)
         const fielders = bowlingPlayers(s, inn!).filter((p) => p !== inn!.striker && p !== inn!.nonStriker)
         const out = kind === 'run_out' && inn!.nonStriker && rand() < 0.4 ? inn!.nonStriker : inn!.striker!

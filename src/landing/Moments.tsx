@@ -129,7 +129,7 @@ export function Moments() {
           </m.li>
         ))}
       </ul>
-      {moments.length > limit && <Button tone="dark" className="mx-auto mt-4 flex" onClick={() => setLimit(limit + 12)}>Show more</Button>}
+      {moments.length > limit && <div className="mt-4 text-center"><Button tone="dark" onClick={() => setLimit(limit + 12)}>Show more</Button></div>}
       {files.length > 0 && <Upload files={files} onClose={() => setFiles([])} />}
       {open !== null && <Viewer list={moments} index={Math.min(open, moments.length - 1)} setIndex={setOpen} />}
     </>
