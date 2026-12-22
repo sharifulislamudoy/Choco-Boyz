@@ -28,14 +28,9 @@ You need free accounts at GitHub (where this code is), Neon (the database), Clou
 
 1. Sign up at [neon.tech](https://neon.tech) and create a project. Choose the region closest to you, such as Singapore.
 2. Click **Connect**, keep **Connection pooling** switched on, and copy the connection string. It starts with `postgresql://` and contains `-pooler`.
-3. In this folder, copy `.env.example` to a new file called `.env` and paste the string after `DATABASE_URL=`.
-4. Create the tables:
+3. Keep it for step 4, where it goes into Vercel as `DATABASE_URL`. Paste only the string, without quotes or `psql` around it.
 
-   ```bash
-   npm run db:migrate
-   ```
-
-   It should answer `Database is ready.`
+The tables are created by themselves on every production deploy. If the database cannot be reached, the deploy fails, its build log says why, and the previous version stays online. To create them from a computer instead, put the string in `.env` and run `npm run db:migrate`.
 
 ### 2. Group passcode
 
@@ -43,18 +38,18 @@ You need free accounts at GitHub (where this code is), Neon (the database), Clou
 npm run hash-passcode
 ```
 
-Type a passcode of at least 8 characters. It prints two lines, `GROUP_PASSCODE_HASH` and `SESSION_SECRET`. Paste both into `.env`. The passcode itself is never stored, so remember it. Anyone who has it can score, add photos and delete.
+Type a passcode of at least 8 characters. It prints two lines, `GROUP_PASSCODE_HASH` and `SESSION_SECRET`. Keep both for step 4. The passcode itself is never stored, so remember it. Anyone who has it can score, add photos and delete.
 
 ### 3. Photos: Cloudinary
 
 1. Sign up at [cloudinary.com](https://cloudinary.com).
-2. Open **Settings → API Keys** and copy the cloud name, API key and API secret into `.env`.
+2. Open **Settings → API Keys** and copy the cloud name, API key and API secret.
 
 ### 4. Website: Vercel
 
 1. Sign up at [vercel.com](https://vercel.com) with your GitHub account.
 2. **Add New → Project**, then import this repository. Leave the build settings as they are.
-3. Open **Environment Variables** and add all six lines from your `.env`.
+3. Open **Environment Variables** and add all six names listed in `.env.example` with your values.
 4. Press **Deploy**. If you add or change variables later, redeploy once.
 5. In the project's **Settings → Functions**, choose the region closest to your Neon database.
 
