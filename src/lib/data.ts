@@ -1,7 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useCallback, useMemo } from 'react'
 import { DEFAULT_RULES, type FinishedMatch, type MatchState, replay, type Rules, SUBSTITUTE } from '../engine'
-import { db, type Match, type Moment, type Player, uuid } from './db'
+import { db, type Match, type Moment, type Player, uuid, wipeMatch } from './db'
 import { queueSync } from './sync'
 
 const NO_PLAYERS: Player[] = []
@@ -72,7 +72,7 @@ export async function saveHouseRules(value: Rules) {
 }
 
 export async function deleteMatch(id: string) {
-  await db.matches.update(id, { deleted: true, dirty: 1, conflict: null, updatedAt: Date.now() })
+  await wipeMatch(id, 1)
   queueSync()
 }
 
