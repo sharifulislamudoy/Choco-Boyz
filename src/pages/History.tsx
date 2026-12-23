@@ -1,13 +1,16 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
+import { DeleteMatch } from '../components/DeleteMatch'
 import { MatchCard } from '../components/MatchCard'
 import { Page } from '../components/shell'
 import { Button, buttonClass, Empty } from '../components/ui'
 import { useMatches, usePlayers } from '../lib/data'
+import { useSession } from '../lib/session'
 
 export default function History() {
   const { matches, loading } = useMatches()
   const people = usePlayers()
+  const canEdit = useSession((x) => x.mode === 'local' || x.loggedIn)
   const [player, setPlayer] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -27,7 +30,7 @@ export default function History() {
       )}
       {!loading && !matches.length && <Empty title="No matches yet" action={<Link to="/start" className={buttonClass()}>Start Match</Link>}>Every match you score is kept here.</Empty>}
       {matches.length > 0 && !shown.length && <p className="py-10 text-center text-dim">No matches fit these filters.</p>}
-      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{shown.map((m) => <li key={m.id} className="min-w-0"><MatchCard match={m} people={people} /></li>)}</ul>
+      <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{shown.map((m) => <li key={m.id} className="relative min-w-0"><MatchCard match={m} people={people} room={canEdit} />{canEdit && <DeleteMatch small match={m} className="absolute bottom-1.5 right-1.5" />}</li>)}</ul>
     </Page>
   )
 }

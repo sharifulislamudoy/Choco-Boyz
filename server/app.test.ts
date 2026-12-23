@@ -12,6 +12,8 @@ const SECRET = 'x'.repeat(40)
 const HASH = hashPasscode('friday-night')
 let app: ReturnType<typeof createApp>
 let cookie = ''
+let hostDown = false
+const removed: string[] = []
 const call = async (method: string, path: string, json?: unknown, opts: { auth?: boolean; ip?: string } = {}) => {
   const res = await app.request(`/api${path}`, {
     method,
@@ -34,7 +36,7 @@ const stored = async (id: string) => (await call('GET', '/bootstrap')).body.matc
 beforeAll(async () => {
   const db = drizzle(new PGlite(), { schema })
   await migrate(db, { migrationsFolder: 'drizzle' })
-  app = createApp({ db: db as unknown as Db, passcodeHash: HASH, sessionSecret: SECRET, secureCookies: true, site: 'https://cb.example', cloudinary: { cloud: 'c', key: 'k', secret: 's' }, upload: async (_c, kind, id) => `https://res.cloudinary.com/c/${kind}/${id}.webp` })
+  app = createApp({ db: db as unknown as Db, passcodeHash: HASH, sessionSecret: SECRET, secureCookies: true, site: 'https://cb.example', remove: async (_c, url) => { if (hostDown) throw new Error('down'); removed.push(url) }, cloudinary: { cloud: 'c', key: 'k', secret: 's' }, upload: async (_c, kind, id) => `https://res.cloudinary.com/c/${kind}/${id}.webp` })
   const res = await call('POST', '/login', { passcode: 'friday-night' })
   expect(res.status).toBe(200)
   const set = res.headers.get('set-cookie')!
@@ -114,6 +116,37 @@ describe('matches', () => {
 
 describe('search pages', () => {
   const get = async (path: string) => { const r = await app.request(path); return { status: r.status, text: await r.text(), headers: r.headers } }
+  it('deleting a match removes its balls, photos and likes, and no phone can bring it back', async () => {
+    const [id, other, pic, keep] = Array.from({ length: 4 }, () => randomUUID()) as [string, string, string, string]
+    const events = [start(), ball(6)]
+    await put(id, 'device-1', events)
+    await put(other, 'device-1', [start(), ball(2)])
+    const photo = (x: string, matchId: string) => ({ id: x, photo: `https://res.cloudinary.com/c/${x}.webp`, width: 10, height: 10, caption: 'Six!', matchId, createdAt: 1, deleted: false })
+    await call('PUT', `/moments/${pic}`, photo(pic, id))
+    await call('PUT', `/moments/${keep}`, photo(keep, other))
+    await call('POST', '/likes', { likes: [{ id: randomUUID(), momentId: pic }] })
+
+    // The photo host is down at first: the rest goes at once, the picture with the next try.
+    hostDown = true
+    expect((await call('DELETE', `/matches/${id}`)).body).toEqual({ ok: true, photosLeft: 1 })
+    hostDown = false
+    expect((await call('DELETE', `/matches/${id}`)).body).toEqual({ ok: true, photosLeft: 0 })
+    expect(removed).toEqual([`https://res.cloudinary.com/c/${pic}.webp`])
+
+    const { matches, moments } = (await call('GET', '/bootstrap')).body
+    const find = (l: { id: string }[], x: string) => l.find((m) => m.id === x)
+    expect(find(matches, id)).toMatchObject({ deleted: true, events: [], setup: {} })
+    expect(find(moments, pic)).toMatchObject({ deleted: true, photo: '', caption: '', matchId: null, likes: 0 })
+    expect(find(matches, other)).toMatchObject({ deleted: false })
+    expect(find(moments, keep)).toMatchObject({ deleted: false, matchId: other })
+
+    expect((await put(id, 'device-1', events)).status).toBe(410)
+    expect((await call('POST', `/matches/${id}/lock`, { deviceId: 'device-2' })).status).toBe(404)
+    await call('PUT', `/moments/${pic}`, photo(pic, id))
+    const after = (await call('GET', '/bootstrap')).body
+    expect(find(after.moments, pic)).toMatchObject({ deleted: true, photo: '' })
+    expect(find(after.matches, id)).toMatchObject({ events: [] })
+  })
   it('gives every photo a page and a sitemap entry, and drops deleted ones', async () => {
     const id = randomUUID()
     const photo = { id, photo: 'https://res.cloudinary.com/c/six.webp', width: 10, height: 10, caption: 'Big <b>six</b> </script>', matchId: null, createdAt: 1, deleted: false }

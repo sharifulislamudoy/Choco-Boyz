@@ -4,7 +4,7 @@ import { formatDate, stateOf, type usePlayers } from '../lib/data'
 import type { Match } from '../lib/db'
 import { matchLines } from '../engine'
 
-export function MatchCard({ match, people }: { match: Match; people: Pick<ReturnType<typeof usePlayers>, 'name'> }) {
+export function MatchCard({ match, people, room }: { /** Keeps the bottom right corner free for a button */ room?: boolean; match: Match; people: Pick<ReturnType<typeof usePlayers>, 'name'> }) {
   const s = stateOf(match)
   const star = matchLines(s).find((l) => l.potm)
   const live = match.status === 'live'
@@ -23,8 +23,8 @@ export function MatchCard({ match, people }: { match: Match; people: Pick<Return
           </p>
         )
       })}
-      <p className="mt-3 border-t border-line pt-3 font-semibold text-gold">{s.result?.text ?? 'In progress'}</p>
-      {star && <p className="text-sm text-dim">Best player: {people.name(star.id)}</p>}
+      <p className={`mt-3 border-t border-line pt-3 font-semibold text-gold ${room ? 'pr-9' : ''}`}>{s.result?.text ?? 'In progress'}</p>
+      {star && <p className={`text-sm text-dim ${room ? 'pr-9' : ''}`}>Best player: {people.name(star.id)}</p>}
     </Link>
   )
 }

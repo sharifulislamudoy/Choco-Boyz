@@ -7,7 +7,7 @@ import { HTTPException } from 'hono/http-exception'
 import type { z } from 'zod'
 import { checkPasscode, createSession, fingerprint, SESSION_SECONDS, validSession } from './auth.js'
 import { addPages } from './pages.js'
-import { type CloudinaryConfig, readImage, uploadPhoto } from './photos.js'
+import { type CloudinaryConfig, readImage, removePhoto, uploadPhoto } from './photos.js'
 import * as t from './schema.js'
 import { siteUrl } from './site.js'
 import * as v from './validation.js'
@@ -25,6 +25,7 @@ export interface AppConfig {
   /** Public address used in the sitemap and photo pages. */
   site?: string
   upload?: typeof uploadPhoto
+  remove?: typeof removePhoto
 }
 
 const COOKIE = 'cb_session'
@@ -178,6 +179,8 @@ export function createApp(cfg: AppConfig) {
       const values = { id, createdAt: m.createdAt, status: m.status, setup: m.setup, owner: m.deviceId }
       await tx.insert(t.matches).values(values).onConflictDoNothing()
       const [row] = await tx.select().from(t.matches).where(eq(t.matches.id, id)).for('update')
+      // Deleted for everyone: a phone that was still offline may not bring it back.
+      if (row!.deleted) return c.json({ error: 'deleted' }, 410)
       if (row!.owner !== m.deviceId) return c.json({ error: 'locked', match: (await withEvents([row!], tx))[0] }, 423)
       if (m.from > 0) {
         const [prev] = await tx.select({ id: t.matchEvents.id }).from(t.matchEvents).where(and(eq(t.matchEvents.matchId, id), eq(t.matchEvents.seq, m.from - 1)))
@@ -195,14 +198,32 @@ export function createApp(cfg: AppConfig) {
   app.post('/matches/:id/lock', needDb, needLogin, async (c) => {
     const id = param(c)
     const { deviceId } = await parse(c, v.lockSchema)
-    const [row] = await db.update(t.matches).set({ owner: deviceId, updatedAt: now }).where(eq(t.matches.id, id)).returning()
+    const [row] = await db.update(t.matches).set({ owner: deviceId, updatedAt: now }).where(and(eq(t.matches.id, id), eq(t.matches.deleted, false))).returning()
     if (!row) return c.json({ error: 'not_found' }, 404)
     return c.json({ match: (await withEvents([row]))[0] })
   })
 
   app.delete('/matches/:id', needDb, needLogin, async (c) => {
-    const [row] = await db.update(t.matches).set({ deleted: true, updatedAt: now }).where(eq(t.matches.id, param(c))).returning({ id: t.matches.id })
-    return row ? c.json({ ok: true }) : c.json({ error: 'not_found' }, 404)
+    const id = param(c)
+    // Only the bare IDs stay behind, marked as deleted, so that every phone learns to drop its own copy.
+    const photos = await db.transaction(async (tx) => {
+      const [row] = await tx.update(t.matches).set({ deleted: true, status: 'finished', setup: {}, updatedAt: now }).where(eq(t.matches.id, id)).returning({ id: t.matches.id })
+      if (!row) return null
+      await tx.delete(t.matchEvents).where(eq(t.matchEvents.matchId, id))
+      await tx.delete(t.matchPlayers).where(eq(t.matchPlayers.matchId, id))
+      const mine = await tx.update(t.moments).set({ deleted: true, caption: '', updatedAt: now }).where(eq(t.moments.matchId, id)).returning({ id: t.moments.id, photo: t.moments.photo })
+      if (mine.length) await tx.delete(t.momentLikes).where(inArray(t.momentLikes.momentId, mine.map((m) => m.id)))
+      return mine
+    })
+    if (!photos) return c.json({ error: 'not_found' }, 404)
+    const results = await Promise.allSettled(photos.map(async (p) => {
+      if (cfg.cloudinary) await (cfg.remove ?? removePhoto)(cfg.cloudinary, p.photo)
+      // The link to the match goes last: until then a repeated request finds the picture again.
+      await db.update(t.moments).set({ photo: '', matchId: null, updatedAt: now }).where(eq(t.moments.id, p.id))
+    }))
+    const failed = results.filter((r) => r.status === 'rejected')
+    failed.forEach((r) => console.error('Photo not removed yet', r.reason))
+    return c.json({ ok: true, photosLeft: failed.length })
   })
 
   app.post('/photos', needDb, needLogin, async (c) => {
@@ -217,10 +238,10 @@ export function createApp(cfg: AppConfig) {
     const m = await parse(c, v.momentSchema)
     if (m.id !== param(c)) return c.json({ error: 'invalid' }, 400)
     if (m.matchId) {
-      const [match] = await db.select({ id: t.matches.id }).from(t.matches).where(eq(t.matches.id, m.matchId))
+      const [match] = await db.select({ id: t.matches.id }).from(t.matches).where(and(eq(t.matches.id, m.matchId), eq(t.matches.deleted, false)))
       if (!match) m.matchId = null
     }
-    await db.insert(t.moments).values(m).onConflictDoUpdate({ target: t.moments.id, set: { ...m, updatedAt: now } })
+    await db.insert(t.moments).values(m).onConflictDoUpdate({ target: t.moments.id, set: { ...m, updatedAt: now }, setWhere: eq(t.moments.deleted, false) })
     return c.json({ ok: true })
   })
 

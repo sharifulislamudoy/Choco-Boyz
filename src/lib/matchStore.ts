@@ -30,7 +30,7 @@ export const useMatch = create<MatchStore>()((set, get) => {
     const n = ++writes
     const { id, events: list, updatedAt, status, owner } = next
     // Only the scorer's fields are written, so a sync finishing at the same time is not undone.
-    db.matches.update(id, { events: list, updatedAt, status, owner, dirty: 1 }).then(
+    db.matches.where('id').equals(id).and((m) => !m.deleted).modify({ events: list, updatedAt, status, owner, dirty: 1 }).then(
       () => { if (n === writes) { releaseBall(); set({ saved: true }) } queueSync() },
       (e) => console.error('Could not save the ball', e),
     )

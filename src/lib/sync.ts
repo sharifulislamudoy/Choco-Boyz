@@ -1,4 +1,4 @@
-import { db, deviceId, type Match, type Moment, type Player, type RemoteMatch, type Setting, type TeamName, uuid } from './db'
+import { db, deviceId, type Match, type Moment, type Player, type RemoteMatch, type Setting, type TeamName, uuid, wipeMatch } from './db'
 import { useSession } from './session'
 
 export class ApiError extends Error {
@@ -39,7 +39,17 @@ export const onMatchPulled = (fn: (id: string) => void) => { listeners.add(fn); 
 
 const same = (a: string[], b: string[]) => a.length === b.length && a.every((x, i) => x === b[i])
 
+async function dropMatch(id: string) {
+  await wipeMatch(id, 0)
+  listeners.forEach((f) => f(id))
+}
+
 export async function applyRemoteMatch(r: RemoteMatch, force = false) {
+  if (r.deleted) {
+    // Deleted for everyone, even if this phone still had unsent balls.
+    if (!(await db.matches.get(r.id))?.deleted) await dropMatch(r.id)
+    return
+  }
   let changed = false
   await db.transaction('rw', db.matches, async () => {
     const local = await db.matches.get(r.id)
@@ -74,8 +84,9 @@ async function pushPlayers() {
 
 async function pushMatch(m: Match) {
   if (m.deleted) {
-    await api(`/matches/${m.id}`, { method: 'DELETE' }).catch((e) => { if (!(e instanceof ApiError && e.status === 404)) throw e })
-    await db.matches.update(m.id, { dirty: 0 })
+    const res = await api<{ photosLeft?: number }>(`/matches/${m.id}`, { method: 'DELETE' }).catch((e) => { if (!(e instanceof ApiError && e.status === 404)) throw e })
+    // Asked again with the next sync until the photo host has removed every picture.
+    if (!res?.photosLeft) await db.matches.update(m.id, { dirty: 0 })
     return
   }
   let from = 0
@@ -95,6 +106,7 @@ async function pushMatch(m: Match) {
       throw e
     })
   } catch (e) {
+    if (e instanceof ApiError && e.status === 410) return dropMatch(m.id)
     if (e instanceof ApiError && e.status === 423) {
       const { match } = e.body as { match: RemoteMatch }
       const ids = match.events.map((x) => x.id)

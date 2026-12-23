@@ -103,6 +103,27 @@ db.on('ready', async () => {
   } catch (e) { console.error('Could not bring back the last ball', e) }
 })
 
+/**
+ * Takes a match and everything that belongs to it off this device. A bare marker stays, so that an old backup or a late
+ * answer from the server does not bring it back; `dirty` says whether the server still has to be told.
+ */
+export async function wipeMatch(id: string, dirty: 0 | 1) {
+  await db.transaction('rw', db.matches, db.moments, db.likes, db.copies, async () => {
+    const match = await db.matches.get(id)
+    const photos = (await db.moments.toArray()).filter((m) => m.matchId === id)
+    await db.likes.where('momentId').anyOf(photos.map((m) => m.id)).delete()
+    await db.copies.where('matchId').equals(id).delete()
+    const now = Date.now()
+    if (match?.demo) {
+      await db.moments.bulkDelete(photos.map((m) => m.id))
+      await db.matches.delete(id)
+      return
+    }
+    await db.moments.bulkPut(photos.map((m) => ({ ...m, photo: '', caption: '', likes: 0, matchId: null, deleted: true, dirty: 0 as const, updatedAt: now })))
+    await db.matches.put({ id, createdAt: match?.createdAt ?? now, updatedAt: now, status: 'finished', setup: {} as MatchSetup, events: [], deleted: true, dirty, synced: [], owner: null, conflict: null })
+  })
+}
+
 /** Works on plain http too, where crypto.randomUUID is missing. */
 export function uuid(): string {
   if (typeof crypto.randomUUID === 'function') return crypto.randomUUID()
