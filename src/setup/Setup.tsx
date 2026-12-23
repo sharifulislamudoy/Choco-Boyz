@@ -3,6 +3,7 @@ import { Check, Pencil, Plus, RotateCcw, Search } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { PlayerForm } from '../components/PlayerForm'
+import { PlayerImport } from '../components/PlayerImport'
 import { Page } from '../components/shell'
 import { Avatar, Button, Confirm, cx, Empty, Sheet, Stepper, Toggle } from '../components/ui'
 import { defaultMaxOvers, type EventBody, type Rules, type Side } from '../engine'
@@ -97,6 +98,7 @@ function PickPlayers() {
       <h2 className="title mb-3 text-4xl">Who is playing today?</h2>
       <div className="mb-3 flex flex-wrap gap-2">
         <Button onClick={() => setForm('new')}><Plus aria-hidden size={20} />New Player</Button>
+        <PlayerImport />
         {lastIds.length > 1 && <Button tone="dark" className="px-4" onClick={() => patch({ selected: [...new Set([...selected, ...lastIds])] })}><RotateCcw aria-hidden size={18} />Same as last match</Button>}
       </div>
       {active.length > 6 && (

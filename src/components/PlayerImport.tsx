@@ -1,7 +1,7 @@
 import { FileSpreadsheet } from 'lucide-react'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { savePlayers, usePlayers } from '../lib/data'
-import { planPlayers, type SheetPlan } from '../lib/playerSheet'
+import { planPlayers } from '../lib/playerSheet'
 import { requireLogin, toast } from '../lib/session'
 import { Button, buttonClass, cx, Sheet } from './ui'
 
@@ -10,14 +10,17 @@ const count = (n: number) => `${n} player${n === 1 ? '' : 's'}`
 /** Adds and updates players from an .xlsx file, after showing what will happen. */
 export function PlayerImport() {
   const { all } = usePlayers()
-  const [plan, setPlan] = useState<SheetPlan | null>(null)
+  const [rows, setRows] = useState<unknown[][] | null>(null)
+  // Worked out again when the squad arrives from the server while the preview is open, so nobody is added twice.
+  const plan = useMemo(() => rows && planPlayers(rows, all), [rows, all])
   const [busy, setBusy] = useState(false)
   const read = async (file: File) => {
     try {
       if (!/\.xlsx$/i.test(file.name)) throw new Error('Choose an Excel file that ends in .xlsx')
       const { readSheet } = await import('read-excel-file/browser')
-      const rows = await readSheet(file).catch(() => { throw new Error('This Excel file could not be read') })
-      setPlan(planPlayers(rows, all))
+      const found = await readSheet(file).catch(() => { throw new Error('This Excel file could not be read') })
+      planPlayers(found, all) // throws when it is some other sheet
+      setRows(found)
     } catch (e) { toast((e as Error).message, 'bad') }
   }
   const action = plan && [plan.add.length && `Add ${count(plan.add.length)}`, plan.update.length && `${plan.add.length ? 'update' : 'Update'} ${plan.add.length ? plan.update.length : count(plan.update.length)}`].filter(Boolean).join(', ')
@@ -30,7 +33,7 @@ export function PlayerImport() {
         if (file) void read(file)
       }} />
     </label>
-    {plan && <Sheet title="Players from Excel" onClose={() => setPlan(null)}>
+    {plan && <Sheet title="Players from Excel" onClose={() => setRows(null)}>
       <div className="space-y-4 text-left">
         {plan.problems.length > 0 && <section role="alert" className="cut border border-wicket p-3"><h3 className="font-bold">Left out, please fix in the file</h3><ul className="mt-1 list-disc space-y-1 pl-5 text-sm">{plan.problems.map((x) => <li key={x}>{x}</li>)}</ul></section>}
         {plan.add.length > 0 && <section><h3 className="title text-2xl text-gold">New</h3>
@@ -43,9 +46,9 @@ export function PlayerImport() {
           ? <Button className="w-full" disabled={busy} onClick={async () => {
             if (!(await requireLogin())) return
             setBusy(true)
-            try { await savePlayers([...plan.add, ...plan.update.map((x) => x.player)]); toast('Squad updated', 'good'); setPlan(null) } catch { toast('The players could not be saved', 'bad') } finally { setBusy(false) }
+            try { await savePlayers([...plan.add, ...plan.update.map((x) => x.player)]); toast('Squad updated', 'good'); setRows(null) } catch { toast('The players could not be saved', 'bad') } finally { setBusy(false) }
           }}>{action}</Button>
-          : <Button className="w-full" tone="ghost" onClick={() => setPlan(null)}>Close</Button>}
+          : <Button className="w-full" tone="ghost" onClick={() => setRows(null)}>Close</Button>}
       </div>
     </Sheet>}
   </>)

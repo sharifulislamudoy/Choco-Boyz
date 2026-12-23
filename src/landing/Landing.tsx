@@ -135,8 +135,8 @@ function Squad({ people, matches }: { people: ReturnType<typeof usePlayers>; mat
   const add = async () => { if (await requireLogin()) setForm('new') }
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><h2 className="title text-5xl md:text-7xl">The squad</h2>{people.active.length > 0 && <div className="flex flex-wrap gap-2"><PlayerImport /><Button tone="dark" onClick={() => void add()}><Plus aria-hidden size={20} />New Player</Button></div>}</div>
-      {!people.loading && !people.active.length && <Empty title="Empty dressing room" action={<div className="flex flex-wrap justify-center gap-2"><PlayerImport /><Button onClick={() => void add()}><Plus aria-hidden size={20} />New Player</Button></div>}>Add the boys, with photos and jersey numbers.</Empty>}
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><h2 className="title text-5xl md:text-7xl">The squad</h2><div className="flex flex-wrap gap-2"><PlayerImport /><Button tone="dark" onClick={() => void add()}><Plus aria-hidden size={20} />New Player</Button></div></div>
+      {!people.loading && !people.active.length && <Empty title="Empty dressing room">Add the boys one by one, or all together from an Excel file.</Empty>}
       <ul className="grid grid-cols-2 gap-2.5 md:grid-cols-3 md:gap-4 lg:grid-cols-4">
         {people.active.map((p) => <li key={p.id} className="relative min-w-0"><PlayerCard p={p} c={stats.get(p.id)} />
           {canEdit && <button type="button" aria-label={`Edit ${p.name}`} onClick={async () => { if (await requireLogin()) setForm(p) }} className="absolute left-0 top-0 grid size-12 place-items-center text-gold hover:text-bright"><Pencil aria-hidden size={18} /></button>}</li>)}
