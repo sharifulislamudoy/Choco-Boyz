@@ -8,7 +8,7 @@ import { Button, buttonClass, cx, Sheet } from './ui'
 const count = (n: number) => `${n} player${n === 1 ? '' : 's'}`
 
 /** Adds and updates players from an .xlsx file, after showing what will happen. */
-export function PlayerImport() {
+export function PlayerImport({ onDone }: { onDone: () => void }) {
   const { all } = usePlayers()
   const [rows, setRows] = useState<unknown[][] | null>(null)
   // Worked out again when the squad arrives from the server while the preview is open, so nobody is added twice.
@@ -26,7 +26,7 @@ export function PlayerImport() {
   const action = plan && [plan.add.length && `Add ${count(plan.add.length)}`, plan.update.length && `${plan.add.length ? 'update' : 'Update'} ${plan.add.length ? plan.update.length : count(plan.update.length)}`].filter(Boolean).join(', ')
 
   return (<>
-    <label className={cx(buttonClass('dark'), 'cursor-pointer focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-bright')}><FileSpreadsheet aria-hidden size={20} />Import Excel
+    <label className={cx(buttonClass('dark'), 'w-full cursor-pointer focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-bright')}><FileSpreadsheet aria-hidden size={20} />Import Excel
       <input type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="sr-only" onChange={(e) => {
         const file = e.target.files?.[0]
         e.target.value = ''
@@ -46,7 +46,7 @@ export function PlayerImport() {
           ? <Button className="w-full" disabled={busy} onClick={async () => {
             if (!(await requireLogin())) return
             setBusy(true)
-            try { await savePlayers([...plan.add, ...plan.update.map((x) => x.player)]); toast('Squad updated', 'good'); setRows(null) } catch { toast('The players could not be saved', 'bad') } finally { setBusy(false) }
+            try { await savePlayers([...plan.add, ...plan.update.map((x) => x.player)]); toast('Squad updated', 'good'); onDone() } catch { toast('The players could not be saved', 'bad') } finally { setBusy(false) }
           }}>{action}</Button>
           : <Button className="w-full" tone="ghost" onClick={() => setRows(null)}>Close</Button>}
       </div>

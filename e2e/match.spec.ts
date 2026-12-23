@@ -210,13 +210,15 @@ test('players come in from an Excel file, and a second upload only changes what 
   await noServer(page)
   await page.goto('/')
   const upload = async (rows: (string | number)[][]) => {
-    await page.locator('#squad input[type=file]').setInputFiles({ name: 'players.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: xlsx(rows) })
+    await page.locator('#squad').getByRole('button', { name: 'New Player' }).click()
+    await page.getByLabel('Import Excel').setInputFiles({ name: 'players.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: xlsx(rows) })
     await expect(page.getByRole('heading', { name: 'Players from Excel' })).toBeVisible()
   }
   const head = ['Name', 'Nickname', 'Jersey', 'Role', 'Bats', 'Bowls']
   await upload([head, ['Babu', '', 11, 'All-rounder', 'Left', 'Left-arm fast'], ['Al-amin', '', '', '', '', '']])
   await noOverflow(page)
   await page.getByRole('button', { name: 'Add 2 players' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('#squad a[href^="/players/"]')).toHaveCount(2)
 
   await upload([head, ['babu', '', 12], ['Al Amin'], ['Sojol', '', '', '', 'Up', '']])
@@ -226,6 +228,7 @@ test('players come in from an Excel file, and a second upload only changes what 
   await expect(page.getByLabel('Jersey 12')).toBeVisible()
 
   await page.getByRole('button', { name: 'Edit Babu' }).click()
+  await expect(page.getByLabel('Import Excel')).toHaveCount(0)
   await expect(page.getByLabel('Bats')).toHaveValue('Left')
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Babu Mia')
   await page.getByRole('button', { name: 'Save player' }).click()
@@ -236,7 +239,8 @@ test('the Excel preview stays open and corrects itself when the squad arrives la
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await noServer(page)
   await page.goto('/')
-  await page.locator('#squad input[type=file]').setInputFiles({ name: 'players.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: xlsx([['Name', 'Jersey'], ['Babu', 9], ['Anik', 14]]) })
+  await page.locator('#squad').getByRole('button', { name: 'New Player' }).click()
+  await page.getByLabel('Import Excel').setInputFiles({ name: 'players.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: xlsx([['Name', 'Jersey'], ['Babu', 9], ['Anik', 14]]) })
   await expect(page.getByRole('button', { name: 'Add 2 players' })).toBeVisible()
   const other = await context.newPage()
   await noServer(other)

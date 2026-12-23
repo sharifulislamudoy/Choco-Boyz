@@ -4,6 +4,7 @@ import { usePlayers, savePlayer } from '../lib/data'
 import { type Player, type Role, uuid } from '../lib/db'
 import { ROLES, STYLES } from '../lib/playerSheet'
 import { requireLogin, toast } from '../lib/session'
+import { PlayerImport } from './PlayerImport'
 import { PhotoCrop } from './PhotoCrop'
 import { Avatar, Button, Sheet } from './ui'
 
@@ -20,6 +21,8 @@ export function PlayerForm({ player, onClose, onSaved }: { player?: Player; onCl
 
   return (<>
     <Sheet title={player ? 'Edit player' : 'New player'} onClose={onClose}>
+      {!player && <div className="mb-4"><PlayerImport onDone={onClose} />
+        <p className="mt-4 flex items-center gap-3 text-sm text-dim before:h-px before:flex-1 before:bg-line after:h-px after:flex-1 after:bg-line">or add one player</p></div>}
       <form className="space-y-4" onPaste={(e) => {
         const image = [...e.clipboardData.files].find((x) => x.type.startsWith('image/'))
         if (image) { e.preventDefault(); setFile(image) }

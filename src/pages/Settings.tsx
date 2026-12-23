@@ -3,7 +3,6 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { type ReactNode, useState } from 'react'
 import { Link } from 'react-router'
 import { HowPoints } from '../landing/Rankings'
-import { PlayerImport } from '../components/PlayerImport'
 import { InstallButton, Page } from '../components/shell'
 import { Button, buttonClass, cx, Toggle } from '../components/ui'
 import { exportBackup, importBackup } from '../lib/backup'
@@ -42,7 +41,6 @@ export default function Settings() {
               <Button tone="dark" onClick={() => void syncNow()} disabled={session.sync === 'syncing'}><RefreshCw aria-hidden size={18} />Sync now</Button>
             </div></>}
         </Block>
-        <Block title="Players"><p className="mb-3 text-dim">Add or update the whole squad from an Excel file. You see every change before it is saved.</p><PlayerImport /></Block>
         <Block title="Backup">
           <p className="mb-3 text-dim">One file with every player, match and photo on this device.</p>
           <div className="flex flex-wrap gap-2">
