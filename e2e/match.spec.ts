@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { addPlayers, noOverflow, noServer, run, setUpMatch } from './helpers.js'
+import { addPlayers, noOverflow, noServer, run, setUpMatch, xlsx } from './helpers.js'
 
 const NAMES = ['Arif', 'Babu', 'Chanchal', 'Dipu', 'Emon', 'Foysal']
 
@@ -88,6 +88,17 @@ test('a full two-over match, offline from the first ball, with a refresh mid-ove
   expect(errors).toEqual([])
 })
 
+test('a ball survives a refresh in the same instant as the tap', async ({ page }) => {
+  await noServer(page)
+  await page.goto('/start')
+  await addPlayers(page, NAMES)
+  await setUpMatch(page, 2)
+  for (const total of [4, 8, 12]) {
+    await Promise.all([page.waitForEvent('load'), page.getByRole('button', { name: '4 runs', exact: true }).evaluate((b: HTMLElement) => { b.click(); location.reload() })])
+    await expect(page.getByTestId('score')).toContainText(`${total}/0`)
+  }
+})
+
 test('editing a past ball recalculates, and flags what no longer fits', async ({ page }) => {
   await noServer(page)
   await page.goto('/start')
@@ -159,4 +170,64 @@ test('the opening film ends on the home page, can be skipped, and stays away els
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/')
   await expect(page.getByTestId('intro')).toHaveCount(0)
+})
+
+test('a photo can be fitted by hand, and the player edited later', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await noServer(page)
+  await page.goto('/start')
+  await page.getByRole('button', { name: 'New Player' }).click()
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Rakib H')
+
+  // A tall "screenshot": red on the left, blue on the right. Drag to the right edge and zoom in.
+  const shot = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 400; c.height = 800; const x = c.getContext('2d')!; x.fillStyle = '#f00'; x.fillRect(0, 0, 200, 800); x.fillStyle = '#00f'; x.fillRect(200, 0, 200, 800); return c.toDataURL('image/png').split(',')[1]! })
+  await page.locator('input[type=file]').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from(shot, 'base64') })
+  await expect(page.getByRole('heading', { name: 'Fit the photo' })).toBeVisible()
+  await page.getByLabel('Zoom').fill('0.5')
+  const box = (await page.getByTestId('crop').locator('..').boundingBox())!
+  await page.mouse.move(box.x + box.width * 0.9, box.y + 100)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width * 0.05, box.y + 100, { steps: 4 })
+  await page.mouse.up()
+  await noOverflow(page)
+  await page.getByRole('button', { name: 'Use photo' }).click()
+  const pixel = await page.locator('form img').evaluate(async (im: HTMLImageElement) => { await im.decode(); const c = document.createElement('canvas'); c.width = c.height = 1; const x = c.getContext('2d')!; x.drawImage(im, 0, 0, 1, 1); return [...x.getImageData(0, 0, 1, 1).data] })
+  expect(pixel[2]).toBeGreaterThan(200)
+  expect(pixel[0]).toBeLessThan(60)
+  await page.getByLabel('Jersey').fill('7')
+  await page.getByRole('button', { name: 'Save player' }).click()
+
+  await page.goto('/')
+  await page.locator('#squad a[href^="/players/"]').first().click()
+  await page.getByRole('button', { name: 'Edit' }).click()
+  await page.getByLabel('Jersey').fill('10')
+  await page.getByRole('button', { name: 'Save player' }).click()
+  await expect(page.getByText('#10')).toBeVisible()
+})
+
+test('players come in from an Excel file, and a second upload only changes what differs', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await noServer(page)
+  await page.goto('/')
+  const upload = async (rows: (string | number)[][]) => {
+    await page.locator('#squad input[type=file]').setInputFiles({ name: 'players.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: xlsx(rows) })
+    await expect(page.getByRole('heading', { name: 'Players from Excel' })).toBeVisible()
+  }
+  const head = ['Name', 'Nickname', 'Jersey', 'Role', 'Bats', 'Bowls']
+  await upload([head, ['Babu', '', 11, 'All-rounder', 'Left', 'Left-arm fast'], ['Al-amin', '', '', '', '', '']])
+  await noOverflow(page)
+  await page.getByRole('button', { name: 'Add 2 players' }).click()
+  await expect(page.locator('#squad a[href^="/players/"]')).toHaveCount(2)
+
+  await upload([head, ['babu', '', 12], ['Al Amin'], ['Sojol', '', '', '', 'Up', '']])
+  await expect(page.getByText(/“Up”/)).toBeVisible()
+  await page.getByRole('button', { name: 'Update 1 player' }).click()
+  await expect(page.locator('#squad a[href^="/players/"]')).toHaveCount(2)
+  await expect(page.getByLabel('Jersey 12')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Edit Babu' }).click()
+  await expect(page.getByLabel('Bats')).toHaveValue('Left')
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Babu Mia')
+  await page.getByRole('button', { name: 'Save player' }).click()
+  await expect(page.getByRole('heading', { name: 'Babu Mia' })).toBeVisible()
 })

@@ -2,12 +2,10 @@ import { Camera, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 import { usePlayers, savePlayer } from '../lib/data'
 import { type Player, type Role, uuid } from '../lib/db'
-import { compressImage } from '../lib/image'
+import { ROLES, STYLES } from '../lib/playerSheet'
 import { requireLogin, toast } from '../lib/session'
+import { PhotoCrop } from './PhotoCrop'
 import { Avatar, Button, Sheet } from './ui'
-
-const ROLES: Role[] = ['All-rounder', 'Batter', 'Bowler', 'Wicketkeeper']
-const STYLES = ['Right-arm fast', 'Right-arm medium', 'Right-arm spin', 'Left-arm fast', 'Left-arm medium', 'Left-arm spin', 'Does not bowl']
 
 export function PlayerForm({ player, onClose, onSaved }: { player?: Player; onClose: () => void; onSaved?: (id: string) => void }) {
   const { all } = usePlayers()
@@ -15,13 +13,17 @@ export function PlayerForm({ player, onClose, onSaved }: { player?: Player; onCl
     name: player?.name ?? '', nickname: player?.nickname ?? '', jersey: player?.jersey ?? '', photo: player?.photo ?? null,
     role: player?.role ?? ('All-rounder' as Role), batting: player?.batting ?? ('Right' as const), bowling: player?.bowling ?? STYLES[1]!,
   })
+  const [file, setFile] = useState<Blob | null>(null)
   const patch = (p: Partial<typeof f>) => setF((x) => ({ ...x, ...p }))
   const name = f.name.trim().replace(/\s+/g, ' ')
   const twin = all.find((p) => !p.deleted && p.id !== player?.id && p.name.toLowerCase() === name.toLowerCase())
 
-  return (
+  return (<>
     <Sheet title={player ? 'Edit player' : 'New player'} onClose={onClose}>
-      <form className="space-y-4" onSubmit={async (e) => {
+      <form className="space-y-4" onPaste={(e) => {
+        const image = [...e.clipboardData.files].find((x) => x.type.startsWith('image/'))
+        if (image) { e.preventDefault(); setFile(image) }
+      }} onSubmit={async (e) => {
         e.preventDefault()
         if (!name || !(await requireLogin())) return
         const id = player?.id ?? uuid()
@@ -35,10 +37,9 @@ export function PlayerForm({ player, onClose, onSaved }: { player?: Player; onCl
           <div className="flex flex-wrap gap-2">
             <label className="cut inline-flex min-h-12 items-center gap-2 border border-gold-lo px-4 font-bold focus-within:outline-3 focus-within:outline-bright">
               <Camera aria-hidden size={20} /> {f.photo ? 'Change photo' : 'Add photo'}
-              <input type="file" accept="image/*" className="sr-only" onChange={async (e) => {
-                const file = e.target.files?.[0]
-                if (!file) return
-                try { patch({ photo: (await compressImage(file, 480, true)).data }) } catch (err) { toast((err as Error).message, 'bad') }
+              <input type="file" accept="image/*" className="sr-only" onChange={(e) => {
+                setFile(e.target.files?.[0] ?? null)
+                e.target.value = '' // so that the same photo can be chosen again
               }} />
             </label>
             {f.photo && <Button tone="ghost" className="px-3" aria-label="Remove photo" onClick={() => patch({ photo: null })}><Trash2 aria-hidden size={20} /></Button>}
@@ -60,5 +61,6 @@ export function PlayerForm({ player, onClose, onSaved }: { player?: Player; onCl
         <Button type="submit" disabled={!name} className="w-full">Save player</Button>
       </form>
     </Sheet>
-  )
+    {file && <PhotoCrop file={file} onClose={() => setFile(null)} onDone={(photo) => { patch({ photo }); setFile(null) }} />}
+  </>)
 }

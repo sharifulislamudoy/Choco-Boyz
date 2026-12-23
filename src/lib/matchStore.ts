@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { canApply, type EventBody, type MatchEvent, type MatchState, replay, undo as undoEvents } from '../engine'
-import { db, deviceId, type Match, uuid } from './db'
+import { db, deviceId, holdBall, type Match, releaseBall, uuid } from './db'
 import { useSession } from './session'
 import { onMatchPulled, queueSync } from './sync'
 
@@ -25,12 +25,13 @@ export const useMatch = create<MatchStore>()((set, get) => {
       ...match, events, updatedAt: Math.max(Date.now(), match.updatedAt + 1), dirty: 1, owner: match.owner ?? deviceId,
       status: state.phase === 'finished' ? 'finished' : 'live',
     }
+    holdBall(next)
     set({ match: next, state, saved: false, burst: burst ? state.highlight : null })
     const n = ++writes
     const { id, events: list, updatedAt, status, owner } = next
     // Only the scorer's fields are written, so a sync finishing at the same time is not undone.
     db.matches.update(id, { events: list, updatedAt, status, owner, dirty: 1 }).then(
-      () => { if (n === writes) set({ saved: true }); queueSync() },
+      () => { if (n === writes) { releaseBall(); set({ saved: true }) } queueSync() },
       (e) => console.error('Could not save the ball', e),
     )
   }

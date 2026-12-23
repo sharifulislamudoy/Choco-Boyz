@@ -1,3 +1,4 @@
+import { strToU8, zipSync } from 'fflate'
 import { expect, type Page } from '@playwright/test'
 
 /** Local-only mode: the app behaves as if no API was deployed. */
@@ -56,3 +57,17 @@ export async function noOverflow(page: Page) {
   expect(wide).toEqual([])
 }
 export const run = (page: Page, n: number) => page.getByRole('button', { name: `${n} run${n === 1 ? '' : 's'}`, exact: true }).click()
+
+/** The smallest workbook Excel would open. */
+export function xlsx(rows: (string | number)[][]) {
+  const cell = (v: string | number, r: number, c: number) => { const ref = `${String.fromCharCode(65 + c)}${r + 1}`; return typeof v === 'number' ? `<c r="${ref}"><v>${v}</v></c>` : v ? `<c r="${ref}" t="inlineStr"><is><t>${v}</t></is></c>` : '' }
+  const x = (s: string) => strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>${s}`)
+  const ns = 'http://schemas.openxmlformats.org'
+  return Buffer.from(zipSync({
+    '[Content_Types].xml': x(`<Types xmlns="${ns}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>`),
+    '_rels/.rels': x(`<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="r1" Type="${ns}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`),
+    'xl/workbook.xml': x(`<workbook xmlns="${ns}/spreadsheetml/2006/main" xmlns:r="${ns}/officeDocument/2006/relationships"><sheets><sheet name="Players" sheetId="1" r:id="r1"/></sheets></workbook>`),
+    'xl/_rels/workbook.xml.rels': x(`<Relationships xmlns="${ns}/package/2006/relationships"><Relationship Id="r1" Type="${ns}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`),
+    'xl/worksheets/sheet1.xml': x(`<worksheet xmlns="${ns}/spreadsheetml/2006/main"><sheetData>${rows.map((r, i) => `<row r="${i + 1}">${r.map((v, c) => cell(v, i, c)).join('')}</row>`).join('')}</sheetData></worksheet>`),
+  }))
+}
