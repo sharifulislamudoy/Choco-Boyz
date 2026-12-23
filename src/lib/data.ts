@@ -48,6 +48,10 @@ export async function savePlayer(p: Omit<Player, 'dirty' | 'updatedAt'>) {
   await db.players.put({ ...p, dirty: 1, updatedAt: Date.now() })
   queueSync()
 }
+export async function savePlayers(list: Omit<Player, 'dirty' | 'updatedAt'>[]) {
+  await db.players.bulkPut(list.map((p) => ({ ...p, dirty: 1 as const, updatedAt: Date.now() })))
+  queueSync()
+}
 export async function updatePlayer(id: string, patch: Partial<Player>) {
   await db.players.update(id, { ...patch, dirty: 1, updatedAt: Date.now() })
   queueSync()

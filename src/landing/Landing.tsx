@@ -1,9 +1,10 @@
 import { useInView } from 'framer-motion'
 import * as m from 'framer-motion/m'
-import { Play, Plus, Settings as Gear } from 'lucide-react'
+import { Pencil, Play, Plus, Settings as Gear } from 'lucide-react'
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
 import { PlayerForm } from '../components/PlayerForm'
+import { PlayerImport } from '../components/PlayerImport'
 import { InstallButton, SyncBadge } from '../components/shell'
 import { MatchCard } from '../components/MatchCard'
 import { Avatar, Button, buttonClass, Empty } from '../components/ui'
@@ -11,7 +12,7 @@ import { careers, currentInnings, formatOvers } from '../engine'
 import { finishedIn, stateOf, useMatches, usePlayers } from '../lib/data'
 import type { Match, Player } from '../lib/db'
 import { isScorer } from '../lib/matchStore'
-import { requireLogin } from '../lib/session'
+import { requireLogin, useSession } from '../lib/session'
 import { useLivePoll } from '../lib/useLive'
 import { HeroBall } from './HeroBall'
 import { Moments } from './Moments'
@@ -128,17 +129,19 @@ function CountUp({ to }: { to: number }) {
 }
 
 function Squad({ people, matches }: { people: ReturnType<typeof usePlayers>; matches: Match[] }) {
-  const [form, setForm] = useState(false)
+  const [form, setForm] = useState<Player | 'new' | null>(null)
+  const canEdit = useSession((x) => x.mode === 'local' || x.loggedIn)
   const stats = useMemo(() => careers(finishedIn(matches, 'all')), [matches])
-  const add = async () => { if (await requireLogin()) setForm(true) }
+  const add = async () => { if (await requireLogin()) setForm('new') }
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><h2 className="title text-5xl md:text-7xl">The squad</h2>{people.active.length > 0 && <Button tone="dark" onClick={() => void add()}><Plus aria-hidden size={20} />New Player</Button>}</div>
-      {!people.loading && !people.active.length && <Empty title="Empty dressing room" action={<Button onClick={() => void add()}><Plus aria-hidden size={20} />New Player</Button>}>Add the boys, with photos and jersey numbers.</Empty>}
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><h2 className="title text-5xl md:text-7xl">The squad</h2>{people.active.length > 0 && <div className="flex flex-wrap gap-2"><PlayerImport /><Button tone="dark" onClick={() => void add()}><Plus aria-hidden size={20} />New Player</Button></div>}</div>
+      {!people.loading && !people.active.length && <Empty title="Empty dressing room" action={<div className="flex flex-wrap justify-center gap-2"><PlayerImport /><Button onClick={() => void add()}><Plus aria-hidden size={20} />New Player</Button></div>}>Add the boys, with photos and jersey numbers.</Empty>}
       <ul className="grid grid-cols-2 gap-2.5 md:grid-cols-3 md:gap-4 lg:grid-cols-4">
-        {people.active.map((p) => <li key={p.id} className="min-w-0"><PlayerCard p={p} c={stats.get(p.id)} /></li>)}
+        {people.active.map((p) => <li key={p.id} className="relative min-w-0"><PlayerCard p={p} c={stats.get(p.id)} />
+          {canEdit && <button type="button" aria-label={`Edit ${p.name}`} onClick={async () => { if (await requireLogin()) setForm(p) }} className="absolute left-0 top-0 grid size-12 place-items-center text-gold hover:text-bright"><Pencil aria-hidden size={18} /></button>}</li>)}
       </ul>
-      {form && <PlayerForm onClose={() => setForm(false)} />}
+      {form && <PlayerForm player={form === 'new' ? undefined : form} onClose={() => setForm(null)} />}
     </>
   )
 }

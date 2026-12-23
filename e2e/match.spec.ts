@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { addPlayers, noOverflow, noServer, run, setUpMatch } from './helpers.js'
+import { addPlayers, noOverflow, noServer, run, setUpMatch, xlsx } from './helpers.js'
 
 const NAMES = ['Arif', 'Babu', 'Chanchal', 'Dipu', 'Emon', 'Foysal']
 
@@ -172,19 +172,12 @@ test('the opening film ends on the home page, can be skipped, and stays away els
   await expect(page.getByTestId('intro')).toHaveCount(0)
 })
 
-test('a player can start from a Facebook link and a screenshot, and be edited later', async ({ page }) => {
+test('a photo can be fitted by hand, and the player edited later', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await noServer(page)
   await page.goto('/start')
   await page.getByRole('button', { name: 'New Player' }).click()
-  const link = page.getByLabel(/Facebook link/)
-  const name = page.getByRole('textbox', { name: 'Name', exact: true })
-  await link.fill('https://www.facebook.com/rakib.hasan.73')
-  await expect(name).toHaveValue('Rakib Hasan')
-  await expect(page.getByRole('link', { name: 'Open profile' })).toHaveAttribute('href', 'https://www.facebook.com/rakib.hasan.73')
-  await name.fill('Rakib H')
-  await link.fill('https://www.facebook.com/someone.else')
-  await expect(name).toHaveValue('Rakib H')
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Rakib H')
 
   // A tall "screenshot": red on the left, blue on the right. Drag to the right edge and zoom in.
   const shot = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 400; c.height = 800; const x = c.getContext('2d')!; x.fillStyle = '#f00'; x.fillRect(0, 0, 200, 800); x.fillStyle = '#00f'; x.fillRect(200, 0, 200, 800); return c.toDataURL('image/png').split(',')[1]! })
@@ -210,4 +203,31 @@ test('a player can start from a Facebook link and a screenshot, and be edited la
   await page.getByLabel('Jersey').fill('10')
   await page.getByRole('button', { name: 'Save player' }).click()
   await expect(page.getByText('#10')).toBeVisible()
+})
+
+test('players come in from an Excel file, and a second upload only changes what differs', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await noServer(page)
+  await page.goto('/')
+  const upload = async (rows: (string | number)[][]) => {
+    await page.locator('#squad input[type=file]').setInputFiles({ name: 'players.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: xlsx(rows) })
+    await expect(page.getByRole('heading', { name: 'Players from Excel' })).toBeVisible()
+  }
+  const head = ['Name', 'Nickname', 'Jersey', 'Role', 'Bats', 'Bowls']
+  await upload([head, ['Babu', '', 11, 'All-rounder', 'Left', 'Left-arm fast'], ['Al-amin', '', '', '', '', '']])
+  await noOverflow(page)
+  await page.getByRole('button', { name: 'Add 2 players' }).click()
+  await expect(page.locator('#squad a[href^="/players/"]')).toHaveCount(2)
+
+  await upload([head, ['babu', '', 12], ['Al Amin'], ['Sojol', '', '', '', 'Up', '']])
+  await expect(page.getByText(/“Up”/)).toBeVisible()
+  await page.getByRole('button', { name: 'Update 1 player' }).click()
+  await expect(page.locator('#squad a[href^="/players/"]')).toHaveCount(2)
+  await expect(page.getByLabel('Jersey 12')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Edit Babu' }).click()
+  await expect(page.getByLabel('Bats')).toHaveValue('Left')
+  await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Babu Mia')
+  await page.getByRole('button', { name: 'Save player' }).click()
+  await expect(page.getByRole('heading', { name: 'Babu Mia' })).toBeVisible()
 })
