@@ -181,7 +181,7 @@ test('a photo can be fitted by hand, and the player edited later', async ({ page
 
   // A tall "screenshot": red on the left, blue on the right. Drag to the right edge and zoom in.
   const shot = await page.evaluate(() => { const c = document.createElement('canvas'); c.width = 400; c.height = 800; const x = c.getContext('2d')!; x.fillStyle = '#f00'; x.fillRect(0, 0, 200, 800); x.fillStyle = '#00f'; x.fillRect(200, 0, 200, 800); return c.toDataURL('image/png').split(',')[1]! })
-  await page.locator('input[type=file]').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from(shot, 'base64') })
+  await page.locator('form input[type=file]').setInputFiles({ name: 'shot.png', mimeType: 'image/png', buffer: Buffer.from(shot, 'base64') })
   await expect(page.getByRole('heading', { name: 'Fit the photo' })).toBeVisible()
   await page.getByLabel('Zoom').fill('0.5')
   const box = (await page.getByTestId('crop').locator('..').boundingBox())!
@@ -230,4 +230,19 @@ test('players come in from an Excel file, and a second upload only changes what 
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Babu Mia')
   await page.getByRole('button', { name: 'Save player' }).click()
   await expect(page.getByRole('heading', { name: 'Babu Mia' })).toBeVisible()
+})
+
+test('the Excel preview stays open and corrects itself when the squad arrives late', async ({ page, context }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await noServer(page)
+  await page.goto('/')
+  await page.locator('#squad input[type=file]').setInputFiles({ name: 'players.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: xlsx([['Name', 'Jersey'], ['Babu', 9], ['Anik', 14]]) })
+  await expect(page.getByRole('button', { name: 'Add 2 players' })).toBeVisible()
+  const other = await context.newPage()
+  await noServer(other)
+  await other.goto('/start')
+  await addPlayers(other, ['Babu'])
+  await page.bringToFront()
+  await page.getByRole('button', { name: 'Add 1 player, update 1' }).click()
+  await expect(page.locator('#squad a[href^="/players/"]')).toHaveCount(2)
 })
