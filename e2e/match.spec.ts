@@ -254,10 +254,30 @@ test('a photo can be fitted by hand, and the player edited later', async ({ page
 
   await page.goto('/')
   await page.locator('#squad a[href^="/players/"]').first().click()
-  await page.getByRole('button', { name: 'Edit' }).click()
-  await page.getByLabel('Jersey').fill('10')
+  await page.getByRole('button', { name: 'Edit player' }).click()
+  await page.getByRole('textbox', { name: 'Jersey' }).fill('10')
   await page.getByRole('button', { name: 'Save player' }).click()
-  await expect(page.getByText('#10')).toBeVisible()
+  await expect(page.getByRole('dialog').getByText('#10')).toBeVisible()
+
+  // Figures can be put right by hand, checked for sense, and undone again.
+  const value = (name: string) => page.locator('dl > div').filter({ has: page.locator('dt', { hasText: new RegExp(`^${name}$`) }) }).locator('dd')
+  await page.getByRole('button', { name: 'Edit stats' }).click()
+  for (const [label, n] of [['Innings', '3'], ['Runs', '64'], ['Balls faced', '40'], ['6s', '20'], ['30s', '1'], ['Highest', '41'], ['Wickets', '4'], ['Best: wickets', '3'], ['Best: runs', '7']] as const) await page.getByLabel(label, { exact: true }).fill(n)
+  await expect(page.getByText('The 4s and 6s alone are more than the runs.')).toBeVisible()
+  await page.getByLabel('6s', { exact: true }).fill('5')
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await noOverflow(page)
+  await page.screenshot({ path: 'test-results/stats-form.png' })
+  await page.getByRole('button', { name: 'Save stats' }).click()
+  await expect(page.getByRole('heading', { name: 'Edit stats' })).toHaveCount(0) // saved
+  await page.reload()
+  await page.locator('#squad a[href^="/players/"]').first().click()
+  for (const [label, n] of [['Runs', '64'], ['Balls faced', '40'], ['6s', '5'], ['30s', '1'], ['Highest', '41'], ['Wickets', '4'], ['Average', '21.3']] as const) await expect(value(label).first()).toHaveText(n)
+  await expect(page.getByText('3/7')).toBeVisible()
+  await noOverflow(page)
+  await page.getByRole('button', { name: 'Edit stats' }).click()
+  await page.getByRole('button', { name: 'Undo all corrections' }).click()
+  await expect(page.getByText('No matches yet')).toBeVisible()
 })
 
 test('players come in from an Excel file, and a second upload only changes what differs', async ({ page }) => {
@@ -282,12 +302,13 @@ test('players come in from an Excel file, and a second upload only changes what 
   await expect(page.locator('#squad a[href^="/players/"]')).toHaveCount(2)
   await expect(page.getByLabel('Jersey 12')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Edit Babu' }).click()
+  await page.locator('#squad').getByRole('link', { name: 'Babu' }).click()
+  await page.getByRole('button', { name: 'Edit player' }).click()
   await expect(page.getByLabel('Import Excel')).toHaveCount(0)
   await expect(page.getByLabel('Bats')).toHaveValue('Left')
   await page.getByRole('textbox', { name: 'Name', exact: true }).fill('Babu Mia')
   await page.getByRole('button', { name: 'Save player' }).click()
-  await expect(page.getByRole('heading', { name: 'Babu Mia' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Babu Mia' }).first()).toBeVisible()
 })
 
 test('the Excel preview stays open and corrects itself when the squad arrives late', async ({ page, context }) => {

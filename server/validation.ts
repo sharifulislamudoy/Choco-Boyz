@@ -44,9 +44,23 @@ export const lockSchema = z.strictObject({ deviceId: z.string().min(8).max(64) }
 
 /** Only our own photo host may be stored, so nobody can plant a link to somewhere else. */
 const photo = z.string().max(500).regex(/^https:\/\/res\.cloudinary\.com\//)
+/** The same list as COUNTS in src/engine/fix.ts; a test compares them. */
+const FIGURES = [
+  'matches', 'innings', 'notOuts', 'runs', 'balls', 'fours', 'sixes', 'thirties', 'fifties', 'hundreds', 'ducks',
+  'ballsBowled', 'conceded', 'wickets', 'maidens', 'hatTricks', 'catches', 'stumpings', 'runOuts', 'potm',
+] as const
+const figure = z.int().min(0).max(999_999)
+const high = z.strictObject({ runs: figure, out: z.boolean() })
+const best = z.strictObject({ wickets: figure, runs: figure })
+const statFix = z.strictObject({
+  add: z.partialRecord(z.enum(FIGURES), z.int().min(-999_999).max(999_999)),
+  highest: z.strictObject({ to: high, was: high.nullable() }).optional(), best: z.strictObject({ to: best, was: best.nullable() }).optional(),
+})
 export const playerSchema = z.strictObject({
   id, name: z.string().trim().min(1).max(40), nickname: z.string().max(20), photo: photo.nullable(), jersey: z.string().max(3),
   role: z.enum(['Batter', 'Bowler', 'All-rounder', 'Wicketkeeper']), batting: z.enum(['Right', 'Left']), bowling: z.string().max(40), archived: z.boolean(), deleted: z.boolean(),
+  // Left out by phones that still run an older version: what is stored then stays.
+  stats: statFix.nullable().optional(),
 })
 export const teamNameSchema = z.strictObject({ id: z.string().min(1).max(40), name: z.string().min(1).max(40), color, usedAt: z.int() })
 export const momentSchema = z.strictObject({

@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { MatchEvent, MatchSetup } from '../engine'
+import type { MatchEvent, MatchSetup, StatFix } from '../engine'
 
 export type Role = 'Batter' | 'Bowler' | 'All-rounder' | 'Wicketkeeper'
 
@@ -14,6 +14,8 @@ export interface Player {
   bowling: string
   archived: boolean
   deleted: boolean
+  /** Career figures corrected by hand. */
+  stats?: StatFix | null
   demo?: boolean
   dirty: 0 | 1
   updatedAt: number

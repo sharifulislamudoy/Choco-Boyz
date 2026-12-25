@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   type BallInput, type EventBody, type MatchEvent, type MatchSetup, type Rules,
   allowedDismissals, bowlerBlockedReason, canApply, currentInnings, DEFAULT_RULES, defaultMaxOvers, editEvent,
-  bestPlayers, changeBowler, changeStriker, exchangeBatters, exchangeBowlers, insertBefore, matchLines, rankings, replay, totalExtras, undo,
+  applyFix, bestPlayers, changeBowler, emptyCareer, makeFix, changeStriker, exchangeBatters, exchangeBowlers, insertBefore, matchLines, rankings, replay, totalExtras, undo,
 } from './index'
 import { commentary } from '../lib/commentary'
 import { simulateMatch } from './simulate'
@@ -336,5 +336,18 @@ describe('awards and commentary', () => {
     const lines = inn!.overs[0]!.lines.map((l) => [l.text, l.call, l.detail].filter(Boolean).join(' | '))
     expect(inn!.before[0]!.text).toBe('A and B open the batting. B1 has the ball.')
     expect(lines).toEqual(['B1 to A | 1 run', 'B1 to B | SIX', 'B1 to B | Wide', 'B1 to B | OUT! | Caught & Bowled', expect.stringMatching(/^B c & b B1, 6 \(2\)$/), 'A1 comes in to bat.', 'B1 to A1 | FOUR'])
+  })
+})
+
+describe('figures corrected by hand', () => {
+  const c = { ...emptyCareer('p'), innings: 2, runs: 30, wickets: 3, highest: { runs: 20, out: true }, best: { wickets: 2, runs: 5 } }
+  it('reads as entered, and later matches add up', () => {
+    const fix = makeFix(c, { ...c, runs: 25, wickets: 4, highest: { runs: 15, out: false } })
+    expect(applyFix(c, fix)).toMatchObject({ innings: 2, runs: 25, wickets: 4, highest: { runs: 15, out: false }, best: { wickets: 2, runs: 5 } })
+    expect(applyFix({ ...c, runs: 40, wickets: 3, highest: { runs: 22, out: true } }, fix)).toMatchObject({ runs: 35, wickets: 4, highest: { runs: 22, out: true } })
+  })
+  it('stores nothing when nothing differs, and never goes below zero', () => {
+    expect(makeFix(c, c)).toBeNull()
+    expect(applyFix(emptyCareer('p'), { add: { runs: -5 } }).runs).toBe(0)
   })
 })

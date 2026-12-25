@@ -88,7 +88,7 @@ Open it once with internet before going to the ground. After that it works in ai
 ## Good to know
 
 - **Only one phone scores at a time.** Others watch live. If its battery dies, someone else opens the match and presses **Take over scoring**. The first phone follows the match by itself when it is back.
-- **Runs on the wrong batter?** During a match: More → **Fix a mistake**. Any time later: open the match → **Edit match**. Tap the ball, then **Wrong batter**. You see both new scores before anything changes. If two names were mixed up, **Swap two players** exchanges their whole batting, or their bowling and wickets, in one innings.
+- **Runs on the wrong batter?** During a match: More → **Fix a mistake**. Any time later: open the match → **Edit match**. Career totals can be corrected on their own: tap the player → **Edit stats**. That leaves scorecards and ranking points as they are. Tap the ball, then **Wrong batter**. You see both new scores before anything changes. If two names were mixed up, **Swap two players** exchanges their whole batting, or their bowling and wickets, in one innings.
 - **If the first phone had balls that were never sent**, everyone keeps the live version. That phone shows “Another phone took over”, where you can compare and choose. The other version is kept under Settings → Saved copies.
 - **Backup:** Settings → Export saves everything in one file.
 - **Changing the passcode:** run `npm run hash-passcode` again, update both values in Vercel and redeploy. Every phone is then logged out.

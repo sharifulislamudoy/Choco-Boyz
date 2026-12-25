@@ -8,6 +8,13 @@
       "when": 1797915059158,
       "tag": "0000_init",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798224177617,
+      "tag": "0001_player_stats",
+      "breakpoints": true
     }
   ]
 }

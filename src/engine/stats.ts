@@ -1,3 +1,4 @@
+import { emptyCareer } from './fix'
 import { POINTS } from './points.config'
 import { type MatchState, type PlayerId, type Side, SUBSTITUTE } from './types'
 
@@ -161,12 +162,7 @@ export function careers(matches: FinishedMatch[]): Map<PlayerId, Career> {
     for (const l of matchLines(m.state)) {
       let c = out.get(l.id)
       if (!c) {
-        c = {
-          id: l.id, matches: 0, wins: 0, innings: 0, notOuts: 0, runs: 0, balls: 0, highest: null, fours: 0, sixes: 0,
-          thirties: 0, fifties: 0, hundreds: 0, ducks: 0, ballsBowled: 0, conceded: 0, wickets: 0, maidens: 0,
-          hatTricks: 0, best: null, catches: 0, stumpings: 0, runOuts: 0, potm: 0,
-          points: { overall: 0, batting: 0, bowling: 0, fielding: 0 }, form: [],
-        }
+        c = emptyCareer(l.id)
         out.set(l.id, c)
       }
       c.matches++

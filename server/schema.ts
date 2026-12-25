@@ -13,6 +13,8 @@ export const players = pgTable('players', {
   batting: text('batting').notNull(),
   bowling: text('bowling').notNull(),
   archived: boolean('archived').notNull().default(false),
+  /** Career figures corrected by hand, as differences from the matches. */
+  stats: jsonb('stats'),
   deleted: boolean('deleted').notNull().default(false),
   updatedAt: touched(),
 }, (t) => [index('players_updated').on(t.updatedAt)])

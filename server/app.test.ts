@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import { migrate } from 'drizzle-orm/pglite/migrator'
@@ -106,6 +107,20 @@ describe('matches', () => {
   it('rejects malformed events', async () => {
     const res = await call('PUT', `/matches/${randomUUID()}`, { deviceId: 'device-one', createdAt: 1, status: 'live', setup, from: 0, previousId: null, events: [{ id: randomUUID(), type: 'ball', extra: 'none', runs: 999 }] })
     expect(res.status).toBe(400)
+  })
+  it('keeps corrected figures, also when an older phone saves the player without them', async () => {
+    // Every figure the app can correct, read from its own list.
+    const names = [...readFileSync('src/engine/fix.ts', 'utf8').match(/COUNTS = \[([^\]]+)\]/)![1]!.matchAll(/'(\w+)'/g)].map((m) => m[1]!)
+    expect(names).toContain('potm')
+    const stats = { add: Object.fromEntries(names.map((k, i) => [k, i - 5])), highest: { to: { runs: 40, out: true }, was: null } }
+    const stored = async () => (await call('GET', '/bootstrap')).body.players.find((x: { id: string }) => x.id === ids[1]).stats
+    expect((await call('PUT', `/players/${ids[1]}`, { ...player(ids[1]!), stats })).status).toBe(200)
+    expect(await stored()).toEqual(stats)
+    await call('PUT', `/players/${ids[1]}`, player(ids[1]!))
+    expect(await stored()).toEqual(stats)
+    await call('PUT', `/players/${ids[1]}`, { ...player(ids[1]!), stats: null })
+    expect(await stored()).toBeNull()
+    expect((await call('PUT', `/players/${ids[1]}`, { ...player(ids[1]!), stats: { add: { points: 5 } } })).status).toBe(400)
   })
   it('archives instead of deleting a player with history', async () => {
     await call('PUT', `/players/${ids[0]}`, { ...player(ids[0]!), deleted: true })

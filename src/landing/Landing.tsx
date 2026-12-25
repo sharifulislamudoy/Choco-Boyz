@@ -1,24 +1,24 @@
-import { useInView } from 'framer-motion'
 import * as m from 'framer-motion/m'
-import { Pencil, Play, Plus, Settings as Gear } from 'lucide-react'
-import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import { Play, Plus, Settings as Gear } from 'lucide-react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { Link } from 'react-router'
+import { PlayerDetails } from '../components/PlayerDetails'
 import { PlayerForm } from '../components/PlayerForm'
 import { InstallButton, SyncBadge } from '../components/shell'
 import { MatchCard } from '../components/MatchCard'
-import { Avatar, Button, buttonClass, Empty } from '../components/ui'
-import { careers, currentInnings, formatOvers } from '../engine'
-import { finishedIn, stateOf, useMatches, usePlayers } from '../lib/data'
+import { Avatar, Button, buttonClass, Empty, Sheet } from '../components/ui'
+import { currentInnings, formatOvers } from '../engine'
+import { stateOf, useMatches, usePlayers } from '../lib/data'
 import type { Match, Player } from '../lib/db'
 import { isScorer } from '../lib/matchStore'
-import { requireLogin, useSession } from '../lib/session'
+import { requireLogin } from '../lib/session'
 import { useLivePoll } from '../lib/useLive'
 import { LiveStage } from '../live/LiveStage'
 import { HeroBall } from './HeroBall'
 import { Moments } from './Moments'
 import { Rankings } from './Rankings'
 
-const LINKS = [['moments', 'Moments'], ['squad', 'Squad'], ['rankings', 'Rankings'], ['matches', 'Matches']] as const
+const LINKS = [['matches', 'Matches'], ['rankings', 'Rankings'], ['moments', 'Moments'], ['squad', 'Squad']] as const
 
 export function Landing() {
   const { matches, loading } = useMatches()
@@ -28,7 +28,7 @@ export function Landing() {
   const live = matches.find((x) => x.status === 'live' && Date.now() - x.createdAt < 12 * 3600_000)
   return (
     <>
-      <a href="#moments" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-bright focus:p-3 focus:text-black">Skip to content</a>
+      <a href="#matches" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-bright focus:p-3 focus:text-black">Skip to content</a>
       <header className="sticky top-0 z-30 border-b border-line bg-black pt-[env(safe-area-inset-top)]">
         <nav className="wrap-x flex min-h-16 items-center gap-2" aria-label="Main">
           <a href="#top" aria-label="Choco Boyz, top of page" className="mr-auto flex items-center gap-2.5"><img src="/brand/cb-sm.webp" alt="" width={46} height={46} /><span className="title hidden text-2xl min-[420px]:block">Choco Boyz</span></a>
@@ -54,14 +54,14 @@ export function Landing() {
             </div>
           </div>
         </section>
-        <Section id="moments"><Moments /></Section>
-        <Section id="squad" tint><Squad people={people} matches={matches} /></Section>
-        <Section id="rankings"><Rankings /></Section>
         <Section id="matches" tint>
           <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><h2 className="title text-5xl md:text-7xl">Recent matches</h2>{matches.length > 0 && <Link to="/history" className="flex min-h-12 items-center font-bold text-gold underline underline-offset-4">All matches</Link>}</div>
           {!loading && !matches.length && <Empty title="Nothing played yet" action={<Link to="/start" className={buttonClass()}>Start Match</Link>}>Your first result will show up here with its full scorecard.</Empty>}
           <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">{matches.slice(0, 6).map((x) => <li key={x.id} className="min-w-0"><MatchCard match={x} people={people} /></li>)}</ul>
         </Section>
+        <Section id="rankings"><Rankings /></Section>
+        <Section id="moments" tint><Moments /></Section>
+        <Section id="squad"><Squad people={people} /></Section>
       </main>
       <footer className="border-t border-line py-10">
         <div className="wrap-x flex flex-col items-center gap-4 text-center md:flex-row md:text-left">
@@ -112,53 +112,32 @@ function LiveCard({ match, people }: { match: Match; people: ReturnType<typeof u
   )
 }
 
-function CountUp({ to }: { to: number }) {
-  const ref = useRef<HTMLSpanElement>(null)
-  const seen = useInView(ref, { once: true })
-  const [n, setN] = useState(0)
-  useEffect(() => {
-    if (!seen) return
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setN(to); return }
-    const start = performance.now()
-    let raf = requestAnimationFrame(function step(t) {
-      const p = Math.min(1, Math.max(0, (t - start) / 900))
-      setN(Math.round(to * (1 - (1 - p) ** 3)))
-      if (p < 1) raf = requestAnimationFrame(step)
-    })
-    return () => cancelAnimationFrame(raf)
-  }, [seen, to])
-  return <span ref={ref} className="num">{n}</span>
-}
-
-function Squad({ people, matches }: { people: ReturnType<typeof usePlayers>; matches: Match[] }) {
-  const [form, setForm] = useState<Player | 'new' | null>(null)
-  const canEdit = useSession((x) => x.mode === 'local' || x.loggedIn)
-  const stats = useMemo(() => careers(finishedIn(matches, 'all')), [matches])
-  const add = async () => { if (await requireLogin()) setForm('new') }
+function Squad({ people }: { people: ReturnType<typeof usePlayers> }) {
+  const [adding, setAdding] = useState(false)
+  const [open, setOpen] = useState<string | null>(null)
+  const shown = people.active.find((p) => p.id === open)
+  const add = async () => { if (await requireLogin()) setAdding(true) }
   return (
     <>
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><h2 className="title text-5xl md:text-7xl">The squad</h2><Button tone="dark" onClick={() => void add()}><Plus aria-hidden size={20} />New Player</Button></div>
       {!people.loading && !people.active.length && <Empty title="Empty dressing room">Add the boys one by one, or all together from an Excel file.</Empty>}
-      <ul className="grid grid-cols-2 gap-2.5 md:grid-cols-3 md:gap-4 lg:grid-cols-4">
-        {people.active.map((p) => <li key={p.id} className="relative min-w-0"><PlayerCard p={p} c={stats.get(p.id)} />
-          {canEdit && <button type="button" aria-label={`Edit ${p.name}`} onClick={async () => { if (await requireLogin()) setForm(p) }} className="absolute left-0 top-0 grid size-12 place-items-center text-gold hover:text-bright"><Pencil aria-hidden size={18} /></button>}</li>)}
+      <ul className="grid grid-cols-3 gap-2 md:grid-cols-4 md:gap-4 lg:grid-cols-6">
+        {people.active.map((p) => <li key={p.id} className="min-w-0"><PlayerCard p={p} onOpen={() => setOpen(p.id)} /></li>)}
       </ul>
-      {form && <PlayerForm player={form === 'new' ? undefined : form} onClose={() => setForm(null)} />}
+      {shown && <Sheet title="Player" wide onClose={() => setOpen(null)}><PlayerDetails player={shown} onGone={() => setOpen(null)} /></Sheet>}
+      {adding && <PlayerForm onClose={() => setAdding(false)} />}
     </>
   )
 }
 
-function PlayerCard({ p, c }: { p: Player; c?: ReturnType<typeof careers> extends Map<string, infer C> ? C : never }) {
-  const ref = useRef<HTMLAnchorElement>(null)
-  const tilt = (x: number, y: number) => { if (ref.current) ref.current.style.transform = `perspective(700px) rotateX(${-y * 12}deg) rotateY(${x * 14}deg)` }
+/** A real link, so that it can be shared or opened in a new tab. A plain tap opens the pop-up. */
+function PlayerCard({ p, onOpen }: { p: Player; onOpen: () => void }) {
   return (
-    <Link ref={ref} to={`/players/${p.id}`} onPointerMove={(e) => { if (e.pointerType !== 'mouse' || matchMedia('(prefers-reduced-motion: reduce)').matches) return; const r = e.currentTarget.getBoundingClientRect(); tilt((e.clientX - r.left) / r.width - 0.5, (e.clientY - r.top) / r.height - 0.5) }} onPointerLeave={() => tilt(0, 0)}
-      className="cut relative block h-full overflow-hidden border border-line bg-panel p-3 text-center transition-transform duration-150 hover:border-gold">
-      {p.jersey && <span className="title num absolute right-2.5 top-2 text-2xl text-gold-lo md:text-4xl" aria-label={`Jersey ${p.jersey}`}>{p.jersey}</span>}
-      <Avatar player={p} size={88} />
-      <h3 className="title mt-2 truncate py-0.5 text-2xl">{p.name}</h3>
-      <p className="mb-3 truncate text-sm text-dim">{p.nickname && p.nickname !== p.name ? `“${p.nickname}” · ` : ''}{p.role}</p>
-      <dl className="grid grid-cols-4 border-t border-line pt-2">{([['Mat', c?.matches], ['Runs', c?.runs], ['Wkt', c?.wickets], ['Ct', c?.catches]] as const).map(([t, v]) => <div key={t} className="flex flex-col-reverse"><dt className="text-xs text-dim">{t}</dt><dd className="title text-2xl text-gold"><CountUp to={v ?? 0} /></dd></div>)}</dl>
+    <Link to={`/players/${p.id}`} aria-haspopup="dialog" onClick={(e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) return; e.preventDefault(); onOpen() }}
+      className="cut flex h-full flex-col items-center border border-line bg-panel px-2 py-3 text-center hover:border-gold">
+      <Avatar player={p} size={76} />
+      <h3 className="title mt-2 line-clamp-2 w-full py-0.5 text-xl [overflow-wrap:anywhere] md:text-2xl">{p.name}</h3>
+      {p.jersey && <p className="num font-bold text-gold" aria-label={`Jersey ${p.jersey}`}>#{p.jersey}</p>}
     </Link>
   )
 }
