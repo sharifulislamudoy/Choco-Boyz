@@ -61,7 +61,7 @@ test('one phone scores, another watches, takes over, and a clash keeps both vers
   await expect(a.getByText('Saved copies')).toBeVisible()
 
   // The other phone deletes the match: it disappears here too, with its balls and saved copies.
-  await b.goto('/history')
+  await b.goto('/matches')
   await b.getByRole('button', { name: /^Delete Kings/ }).click()
   await b.getByRole('dialog').getByRole('button', { name: 'Delete', exact: true }).click()
   await expect(b.getByText('No matches yet')).toBeVisible()

@@ -36,7 +36,7 @@ export function Rankings() {
   const rest = rows.slice(3, all ? undefined : 10)
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><h2 className="title text-5xl md:text-7xl">Rankings</h2><button type="button" onClick={() => setHelp(true)} className="min-h-12 font-bold text-gold underline underline-offset-4">How points work</button></div>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><h1 className="title text-5xl md:text-7xl">Rankings</h1><button type="button" onClick={() => setHelp(true)} className="min-h-12 font-bold text-gold underline underline-offset-4">How points work</button></div>
       {!loading && !any ? <Empty title="No rankings yet" action={<Link to="/start" className={buttonClass()}>Start Match</Link>}>Finish one match and the table fills itself.</Empty> : (
         <>
           <div className="mb-8 grid gap-2 md:grid-cols-[2fr_1fr]">
