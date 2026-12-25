@@ -81,6 +81,19 @@ test('a full two-over match, offline from the first ball, with a refresh mid-ove
   await page.getByRole('button', { name: 'Share' }).click()
   expect((await download).suggestedFilename()).toMatch(/choco-boyz-.*png/)
 
+  // Later, from the finished match: two bowlers trade their wickets, and the match page shows it.
+  await page.goto(page.url().replace('/score/', '/match/'))
+  await page.getByRole('button', { name: 'Edit match' }).click()
+  await page.getByRole('button', { name: 'Swap two players' }).click()
+  await page.getByRole('button', { name: 'Bowling and wickets' }).click()
+  await page.getByLabel('First player').selectOption({ label: 'Emon: 1/2' })
+  await page.getByLabel('Second player').selectOption({ label: 'Dipu: 0/13' })
+  await expect(page.getByText('0/13 → 1/2')).toBeVisible()
+  await page.getByRole('button', { name: 'Swap', exact: true }).click()
+  await page.getByRole('button', { name: 'Close' }).click()
+  await expect(page).toHaveURL(/\/match\//)
+  await expect(page.getByText(/^c Foysal b Dipu$/)).toBeVisible()
+
   // Still offline: it feeds history and rankings.
   await page.goto('/')
   await expect(page.locator('#matches').getByText('Warriors won by 2 wickets')).toBeVisible()
@@ -116,7 +129,7 @@ test('editing a past ball recalculates, and flags what no longer fits', async ({
   await expect(page.getByText('a ball is missing')).toBeVisible()
   await page.getByRole('button', { name: 'Add a missing ball' }).click()
   await page.getByRole('button', { name: 'Save ball' }).click()
-  await expect(page.getByText(/Runs went to the wrong batter/)).toBeVisible()
+  await expect(page.getByText(/Two names mixed up/)).toBeVisible()
   await page.getByRole('button', { name: 'Close' }).click()
   await expect(page.getByTestId('score')).toContainText('6/0')
   await expect(page.getByTestId('score')).toContainText('1.1')
@@ -135,6 +148,18 @@ test('runs given to the wrong batter move over, and the bowler can take the catc
   await page.getByRole('button', { name: 'Wrong batter' }).click()
   await noOverflow(page)
   await page.getByRole('button', { name: 'Only this ball: change to Babu' }).click()
+  // Swapped as a whole and back again.
+  for (const [arif, babu] of [['1 (1) → 6 (2)', '6 (2) → 1 (1)'], ['6 (2) → 1 (1)', '1 (1) → 6 (2)']] as const) {
+    await page.getByRole('button', { name: 'Swap two players' }).click()
+    const sheet = page.getByRole('dialog').last()
+    await sheet.getByLabel('First player').selectOption({ label: `Arif: ${arif.split(' →')[0]}` })
+    await sheet.getByLabel('Second player').selectOption({ label: `Babu: ${babu.split(' →')[0]}` })
+    await expect(sheet.getByRole('listitem').filter({ hasText: 'Arif' })).toContainText(arif)
+    await expect(sheet.getByRole('listitem').filter({ hasText: 'Babu' })).toContainText(babu)
+    await noOverflow(page)
+    await page.screenshot({ path: 'test-results/swap.png' })
+    await sheet.getByRole('button', { name: 'Swap', exact: true }).click()
+  }
   await page.getByRole('button', { name: 'Close' }).click()
   await expect(page.getByTestId('score')).toContainText('7/0')
   await page.getByRole('button', { name: 'Wicket', exact: true }).click()

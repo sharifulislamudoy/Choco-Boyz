@@ -33,7 +33,7 @@ export default function MatchPage() {
   const edit = async () => {
     if (!(await requireLogin())) return
     if (!mine) try { await takeOver(id) } catch { toast('Connect to the internet and try again', 'bad'); return }
-    nav(`/score/${id}`)
+    nav(`/score/${id}`, live ? undefined : { state: { edit: true } })
   }
   return (
     <Page title={live ? 'Live score' : 'Scorecard'} back="/history">

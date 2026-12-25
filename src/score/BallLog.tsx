@@ -1,8 +1,8 @@
-import { TriangleAlert } from 'lucide-react'
+import { ArrowLeftRight, TriangleAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import {
-  allowedDismissals, availableBatters, type BallInput, battingPlayers, bowlingPlayers, changeStriker, currentInnings, type Dismissal, DISMISSAL_NAMES, editEvent,
-  type EventBody, exchangeBatters, type Extra, insertBefore, type MatchEvent, type MatchState, type PlayerId, removeEvent, replay, resolveDelivery, SUBSTITUTE,
+  allowedDismissals, availableBatters, type BallInput, battingPlayers, bowlingPlayers, changeBowler, changeStriker, currentInnings, type Dismissal, DISMISSAL_NAMES, editEvent,
+  type EventBody, exchangeBatters, exchangeBowlers, type Extra, insertBefore, type MatchEvent, type MatchState, type PlayerId, removeEvent, replay, resolveDelivery, SUBSTITUTE,
 } from '../engine'
 import { Button, Confirm, cx, Sheet, Tabs, Toggle } from '../components/ui'
 import { BallChip } from '../components/Scorecard'
@@ -20,6 +20,7 @@ export function BallLog({ s, events, people, onChange, onClose }: { s: MatchStat
   const [editing, setEditing] = useState<Editing>(null)
   const [choose, setChoose] = useState<{ index: number; what: What; replace?: boolean } | null>(null)
   const [wrong, setWrong] = useState<number | null>(null)
+  const [swap, setSwap] = useState(false)
   const [remove, setRemove] = useState<string | null>(null)
   const issues = new Map(s.issues.map((i) => [i.index, i]))
   const records = useMemo(() => new Map(s.innings.flatMap((i) => i.overs.flatMap((o) => o.balls)).map((b) => [b.eventId, b])), [s])
@@ -45,10 +46,12 @@ export function BallLog({ s, events, people, onChange, onClose }: { s: MatchStat
       {s.issues.length > 0
         ? <p role="alert" className="cut mb-3 flex gap-2 border border-wicket bg-black p-3 font-semibold"><TriangleAlert aria-hidden className="shrink-0 text-wicket" /><span>{s.issues.length} step{s.issues.length > 1 ? 's do' : ' does'} not fit any more and {s.issues.length > 1 ? 'are' : 'is'} not being counted. Start with the first one: fixing it often fixes the rest.</span></p>
         : <ul className="mb-4 space-y-1 text-sm text-dim">
-            <li><b className="text-cream">Runs went to the wrong batter?</b> Tap the ball, then “Wrong batter”.</li>
-            <li><b className="text-cream">Wrong player sent in or bowling?</b> Press Change next to their name.</li>
+            <li><b className="text-cream">Two names mixed up?</b> Swap their whole batting or bowling here.</li>
+            <li><b className="text-cream">One ball went to the wrong batter?</b> Tap the ball, then “Wrong batter”.</li>
+            <li><b className="text-cream">One over has the wrong bowler?</b> Press Change next to the name.</li>
             <li><b className="text-cream">Wrong runs or wicket?</b> Tap the ball and correct it.</li>
           </ul>}
+      {s.innings.length > 0 && <Button tone="dark" className="mb-4 w-full" onClick={() => setSwap(true)}><ArrowLeftRight aria-hidden size={18} />Swap two players</Button>}
       <ol className="space-y-1.5">
         {events.map((e, index) => {
           const issue = issues.get(index)
@@ -91,6 +94,7 @@ export function BallLog({ s, events, people, onChange, onClose }: { s: MatchStat
           setEditing(null)
         }} />}
       {wrong !== null && <WrongBatter s={s} events={events} index={wrong} people={people} onClose={() => setWrong(null)} onSave={(next) => { onChange(next); setWrong(null) }} />}
+      {swap && <SwapPlayers s={s} events={events} people={people} onClose={() => setSwap(false)} onSave={(next) => { onChange(next); setSwap(false) }} />}
       {choose && (() => {
         const { index, what, replace } = choose
         const at = events[index]!
@@ -104,16 +108,54 @@ export function BallLog({ s, events, people, onChange, onClose }: { s: MatchStat
         return <Sheet title={ASK[what]} onClose={() => setChoose(null)}>
           {batting && replace && now && <p className="mb-3 text-sm text-dim">Everything recorded for {people.name(now)} from here on goes to the player you choose.</p>}
           <div className="grid grid-cols-2 gap-2">{list.map((p) => <PickButton key={p} id={p} people={people} onClick={() => {
-            const bowler: EventBody = { type: 'bowler', player: p, override: true, ...(at.type === 'bowler' && at.midOver ? { midOver: true } : {}) }
             onChange(batting && replace && now ? exchangeBatters(events, index, now, p, uuid)
-              : what === 'opener' && at.type === 'innings_start' ? editEvent(events, at.id, { ...at, bowler: p }, uuid())
-              : replace ? editEvent(events, at.id, bowler, uuid())
-              : insertBefore(events, at.id, stamp(what === 'batter' ? { type: 'batter', player: p } : bowler)))
+              : replace ? changeBowler(events, index, p, uuid)
+              : insertBefore(events, at.id, stamp(what === 'batter' ? { type: 'batter', player: p } : { type: 'bowler', player: p, override: true })))
             setChoose(null)
           }} />)}</div>
         </Sheet>
       })()}
       {remove && <Confirm title="Remove this step?" text="Everything after it will be worked out again." action="Remove" onClose={() => setRemove(null)} onConfirm={() => onChange(removeEvent(events, remove))} />}
+    </Sheet>
+  )
+}
+
+/** For a scorer who mixed up two names: their whole batting or bowling in one innings trades places. */
+function SwapPlayers({ s, events, people, onSave, onClose }: { s: MatchState; events: MatchEvent[]; people: People; onSave: (e: MatchEvent[]) => void; onClose: () => void }) {
+  const [index, setIndex] = useState('0')
+  const [what, setWhat] = useState<'bat' | 'bowl'>('bat')
+  const [a, setA] = useState('')
+  const [b, setB] = useState('')
+  const inn = s.innings[Number(index)]!
+  const start = events.flatMap((e, i) => (e.type === 'innings_start' && !s.issues.some((x) => x.index === i) ? [i] : []))[inn.index]!
+  const figures = (st: MatchState, p: PlayerId) => {
+    const x = st.innings[inn.index]
+    if (what === 'bat') { const c = x?.batters.find((q) => q.id === p); return c ? `${c.runs} (${c.balls})` : 'did not bat' }
+    const c = x?.bowlers.find((q) => q.id === p)
+    return c ? `${c.wickets}/${c.runs}` : 'did not bowl'
+  }
+  const all = s.setup.teams[what === 'bat' ? inn.batting : inn.batting === 0 ? 1 : 0].players
+  const used = all.filter((p) => (what === 'bat' ? inn.batters : inn.bowlers).some((x) => x.id === p))
+  const next = a && b ? (what === 'bat' ? exchangeBatters : exchangeBowlers)(events, start, a, b, uuid) : null
+  const after = next && replay(s.setup, next)
+  const broken = after ? after.issues.length - s.issues.length : 0
+  const reset = () => { setA(''); setB('') }
+  const pick = (label: string, value: string, set: (p: string) => void, list: PlayerId[]) => (
+    <label className="block min-w-0"><span className="mb-1 block font-semibold">{label}</span>
+      <select className="field" value={value} onChange={(e) => set(e.target.value)}><option value="">Choose</option>{list.map((p) => <option key={p} value={p}>{people.name(p)}: {figures(s, p)}</option>)}</select></label>
+  )
+  return (
+    <Sheet title="Swap two players" onClose={onClose}>
+      <div className="space-y-4">
+        {s.innings.length > 1 && <Tabs label="Innings" value={index} onChange={(v) => { setIndex(v); reset() }} options={s.innings.map((x, i) => [String(i), `${s.setup.teams[x.batting].name} batting${x.superOver ? ' (SO)' : ''}`])} />}
+        <Tabs label="What to swap" value={what} onChange={(v) => { setWhat(v); reset() }} options={[['bat', 'Batting'], ['bowl', 'Bowling and wickets']]} />
+        {pick('First player', a, (p) => { setA(p); if (p === b) setB('') }, used)}
+        {pick('Second player', b, setB, all.filter((p) => p !== a))}
+        {after && <ul className="num cut space-y-1 border border-line bg-black p-4">{[a, b].map((p) => <li key={p} className="flex justify-between gap-3"><b className="min-w-0 truncate">{people.name(p)}</b><span className="shrink-0">{figures(s, p)} <span className="text-dim">→</span> <b className="text-bright">{figures(after, p)}</b></span></li>)}</ul>}
+        {broken > 0 && <p className="text-sm font-semibold text-amber">{broken} later step{broken > 1 ? 's' : ''} will need fixing after this.</p>}
+        <p className="text-sm text-dim">The team score and the result stay the same.</p>
+        <Button className="w-full" disabled={!next} onClick={() => next && onSave(next)}>Swap</Button>
+      </div>
     </Sheet>
   )
 }

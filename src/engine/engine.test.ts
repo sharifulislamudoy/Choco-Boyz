@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   type BallInput, type EventBody, type MatchEvent, type MatchSetup, type Rules,
   allowedDismissals, bowlerBlockedReason, canApply, currentInnings, DEFAULT_RULES, defaultMaxOvers, editEvent,
-  bestPlayers, changeStriker, exchangeBatters, insertBefore, matchLines, rankings, replay, totalExtras, undo,
+  bestPlayers, changeBowler, changeStriker, exchangeBatters, exchangeBowlers, insertBefore, matchLines, rankings, replay, totalExtras, undo,
 } from './index'
 import { commentary } from '../lib/commentary'
 import { simulateMatch } from './simulate'
@@ -288,6 +288,20 @@ describe('putting mistakes right', () => {
     const r = run(exchangeBatters(events, 2, 'a1', 'a2', id))
     expect(r.bat('a2')).toMatchObject({ runs: 4, status: 'out' })
     expect(r.bat('a1')).toMatchObject({ runs: 1, status: 'batting' })
+  })
+
+  it('exchanges two bowlers of neighbouring overs, wickets included', () => {
+    const events = [start(), ball(0, { wicket: { kind: 'caught', out: 'A', fielders: ['b2'] } }), ev({ type: 'batter', player: 'a1' }), ...dots(5), ev({ type: 'bowler', player: 'b2' }), ball(4), ...dots(5), ev({ type: 'bowler', player: 'b1' }), ball(1)]
+    const r = run(exchangeBowlers(events, 0, 'b1', 'b2', id))
+    expect(r.bowl('b2')).toMatchObject({ wickets: 1, runs: 1, balls: 7 })
+    expect(r.bowl('b1')).toMatchObject({ wickets: 0, runs: 4, balls: 6 })
+    expect(r.bat('A').dismissal).toMatchObject({ kind: 'caught', bowler: 'b2', fielders: ['b1'] })
+  })
+
+  it('gives one over to another bowler without breaking the next one', () => {
+    const events = [start(), ...dots(6), ev({ type: 'bowler', player: 'b2' }), ...dots(6)]
+    const r = run(changeBowler(events, 0, 'b2', id))
+    expect(r.bowl('b2').balls).toBe(12)
   })
 
   it('counts a catch by the bowler as caught and bowled, one catch and one wicket', () => {

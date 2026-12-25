@@ -1,7 +1,7 @@
 import * as m from 'framer-motion/m'
 import { ArrowLeft, ArrowLeftRight, Ellipsis, Share2, TriangleAlert, Undo2, Volume2, VolumeX } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { AsideNotice, SyncBadge } from '../components/shell'
 import { Awards, Trophy } from '../components/Awards'
 import { MatchDetails } from '../components/MatchDetails'
@@ -47,7 +47,9 @@ export default function Score() {
   useSession((x) => x.mode)
   const people = usePlayers()
   const nav = useNavigate()
-  const [sheet, setSheet] = useState<OpenSheet | null>(null)
+  // "Edit match" on a finished match goes straight to the corrections, and back to the match afterwards.
+  const editing = !!(useLocation().state as { edit?: boolean } | null)?.edit
+  const [sheet, setSheet] = useState<OpenSheet | null>(editing ? { kind: 'log' } : null)
   useLivePoll(useMemo(() => (match ? [match] : []), [match]))
   useWakeLock()
   useEffect(() => { void load(id) }, [id, load])
@@ -84,7 +86,7 @@ export default function Score() {
     <div className="flex h-dvh flex-col lg:grid lg:h-auto lg:min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)_minmax(0,1.15fr)] lg:grid-rows-[auto_1fr] lg:gap-x-5 lg:px-5">
       <Header match={match} s={s} inn={inn} saved={saved} />
       {s.phase === 'finished'
-        ? <div className="min-h-0 flex-1 overflow-y-auto lg:col-span-3 lg:overflow-visible"><Winner match={match} s={s} people={people} onUndo={doUndo} send={send} onLog={() => setSheet({ kind: 'log' })} /></div>
+        ? <div className="min-h-0 flex-1 overflow-y-auto lg:col-span-3 lg:overflow-visible"><Winner match={match} s={s} people={people} onUndo={doUndo} send={send} onLog={() => setSheet({ kind: 'log' })} quiet={editing} /></div>
         : s.phase === 'start_innings' || s.phase === 'tie_decision'
           ? <div className="min-h-0 flex-1 overflow-y-auto lg:col-span-3 lg:overflow-visible"><Break s={s} people={people} send={send} onUndo={doUndo} /></div>
           : inn && <>
@@ -106,7 +108,7 @@ export default function Score() {
       )}
       {sheet?.kind === 'more' && inn && <More s={s} inn={inn} send={send} open={setSheet} onClose={close} onLeave={() => nav('/')} matchId={match.id} />}
       {sheet?.kind === 'bowler' && inn && <ChangeBowler s={s} inn={inn} people={people} send={send} onClose={close} />}
-      {sheet?.kind === 'log' && <BallLog s={s} events={match.events} people={people} onClose={close} onChange={replaceEvents} />}
+      {sheet?.kind === 'log' && <BallLog s={s} events={match.events} people={people} onClose={editing && s.result ? () => nav(`/match/${id}`, { replace: true }) : close} onChange={replaceEvents} />}
       <Burst hit={burst} />
     </div>
   )
@@ -325,13 +327,13 @@ function Break({ s, people, send, onUndo }: { s: MatchState; people: People; sen
 
 const CONFETTI = ['#ffd60a', '#f5c542', '#fff1b8', '#ff9f0a', '#2ed3ff', '#b26bff', '#2ee676', '#e8e8e8']
 
-function Winner({ match, s, people, onUndo, send, onLog }: { match: Match; s: MatchState; people: People; onUndo: () => void; send: Send; onLog: () => void }) {
+function Winner({ match, s, people, onUndo, send, onLog, quiet }: { quiet: boolean; match: Match; s: MatchState; people: People; onUndo: () => void; send: Send; onLog: () => void }) {
   const r = s.result!
   const won = r.winner !== null
-  useEffect(() => { if (won) celebrate('win') }, [won])
+  useEffect(() => { if (won && !quiet) celebrate('win') }, [won, quiet])
   return (
     <div className="relative">
-      {won && <div aria-hidden className="pointer-events-none fixed inset-0 z-10 overflow-hidden motion-reduce:hidden">
+      {won && !quiet && <div aria-hidden className="pointer-events-none fixed inset-0 z-10 overflow-hidden motion-reduce:hidden">
         {Array.from({ length: 60 }, (_, i) => <span key={i} className="absolute top-0 h-3 w-2 animate-[fall_linear_both]" style={{ left: `${(i * 37) % 100}%`, background: CONFETTI[i % 8], animationDuration: `${2.6 + (i % 7) * 0.4}s`, animationDelay: `${(i % 12) * 0.16}s`, '--dx': `${((i * 53) % 120) - 60}px`, '--r': `${360 + ((i * 97) % 720)}deg` } as React.CSSProperties} />)}
       </div>}
       <div className="mx-auto max-w-3xl px-4 py-6">
