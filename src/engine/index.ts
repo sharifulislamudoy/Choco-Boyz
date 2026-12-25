@@ -1,4 +1,5 @@
 export * from './types'
 export * from './engine'
 export * from './stats'
+export * from './fix'
 export * from './points.config'

@@ -169,7 +169,7 @@ function OversStep() {
           <Stepper label="Balls per over" value={r.ballsPerOver} min={4} max={8} onChange={(ballsPerOver) => set({ ballsPerOver })} />
         </div>
       </details>
-      <Button className="w-full" onClick={() => { void saveHouseRules(r).then(queueSync); d.patch({ step: 3 }) }}>Next: toss</Button>
+      <Button className="w-full" onClick={() => { void saveHouseRules(r).then(() => queueSync()); d.patch({ step: 3 }) }}>Next: toss</Button>
     </div>
   )
 }

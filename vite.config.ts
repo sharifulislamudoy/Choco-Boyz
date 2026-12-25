@@ -75,7 +75,7 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         runtimeCaching: [
           { urlPattern: /\/assets\/Ball3D-.*\.js$/, handler: 'CacheFirst', options: { cacheName: 'hero-3d', expiration: { maxEntries: 2 } } },
-          { urlPattern: /\/film\/.*\.webp$/, handler: 'StaleWhileRevalidate', options: { cacheName: 'film', expiration: { maxEntries: 12 } } },
+          { urlPattern: /\/film\/.*\.webp$/, handler: 'StaleWhileRevalidate', options: { cacheName: 'film', expiration: { maxEntries: 20 } } },
           {
             urlPattern: /^https:\/\/res\.cloudinary\.com\/.*/,
             handler: 'CacheFirst',

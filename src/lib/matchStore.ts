@@ -29,9 +29,15 @@ export const useMatch = create<MatchStore>()((set, get) => {
     set({ match: next, state, saved: false, burst: burst ? state.highlight : null })
     const n = ++writes
     const { id, events: list, updatedAt, status, owner } = next
+    const { mode } = useSession.getState()
     // Only the scorer's fields are written, so a sync finishing at the same time is not undone.
-    db.matches.where('id').equals(id).and((m) => !m.deleted).modify({ events: list, updatedAt, status, owner, dirty: 1 }).then(
-      () => { if (n === writes) { releaseBall(); set({ saved: true }) } queueSync() },
+    db.matches.where('id').equals(id).and((m) => !m.deleted && (mode === 'local' || isScorer(m))).modify({ events: list, updatedAt, status, owner, dirty: 1 }).then(
+      (done) => {
+        if (n === writes) { releaseBall(); set({ saved: true }) }
+        // Another phone took over in the same moment.
+        if (!done) { if (get().match?.id === id) set({ match: null, state: null }); void get().load(id) }
+        queueSync(100)
+      },
       (e) => console.error('Could not save the ball', e),
     )
   }

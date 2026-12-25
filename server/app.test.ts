@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { PGlite } from '@electric-sql/pglite'
 import { drizzle } from 'drizzle-orm/pglite'
 import { migrate } from 'drizzle-orm/pglite/migrator'
@@ -71,7 +72,7 @@ describe('access', () => {
   })
   it('answers "not configured" without a database', async () => {
     const bare = createApp({ db: null, passcodeHash: undefined, sessionSecret: undefined, cloudinary: null, secureCookies: true })
-    expect(await (await bare.request('/api/health')).json()).toEqual({ database: false, photos: false, loggedIn: false })
+    expect(await (await bare.request('/api/health')).json()).toEqual({ database: false, photos: false, loggedIn: false, live: null })
     expect((await bare.request('/api/bootstrap')).status).toBe(501)
   })
 })
@@ -106,6 +107,20 @@ describe('matches', () => {
   it('rejects malformed events', async () => {
     const res = await call('PUT', `/matches/${randomUUID()}`, { deviceId: 'device-one', createdAt: 1, status: 'live', setup, from: 0, previousId: null, events: [{ id: randomUUID(), type: 'ball', extra: 'none', runs: 999 }] })
     expect(res.status).toBe(400)
+  })
+  it('keeps corrected figures, also when an older phone saves the player without them', async () => {
+    // Every figure the app can correct, read from its own list.
+    const names = [...readFileSync('src/engine/fix.ts', 'utf8').match(/COUNTS = \[([^\]]+)\]/)![1]!.matchAll(/'(\w+)'/g)].map((m) => m[1]!)
+    expect(names).toContain('potm')
+    const stats = { add: Object.fromEntries(names.map((k, i) => [k, i - 5])), highest: { to: { runs: 40, out: true }, was: null } }
+    const stored = async () => (await call('GET', '/bootstrap')).body.players.find((x: { id: string }) => x.id === ids[1]).stats
+    expect((await call('PUT', `/players/${ids[1]}`, { ...player(ids[1]!), stats })).status).toBe(200)
+    expect(await stored()).toEqual(stats)
+    await call('PUT', `/players/${ids[1]}`, player(ids[1]!))
+    expect(await stored()).toEqual(stats)
+    await call('PUT', `/players/${ids[1]}`, { ...player(ids[1]!), stats: null })
+    expect(await stored()).toBeNull()
+    expect((await call('PUT', `/players/${ids[1]}`, { ...player(ids[1]!), stats: { add: { points: 5 } } })).status).toBe(400)
   })
   it('archives instead of deleting a player with history', async () => {
     await call('PUT', `/players/${ids[0]}`, { ...player(ids[0]!), deleted: true })
@@ -192,5 +207,44 @@ describe('moments', () => {
     expect((await call('POST', '/photos', { id: 'a', kind: 'moments', data: `data:image/webp;base64,${html}` })).status).toBe(415)
     const id = randomUUID()
     expect((await call('PUT', `/moments/${id}`, { ...moment(id), photo: 'https://evil.example/x.png' })).status).toBe(400)
+  })
+})
+
+describe('live updates', () => {
+  const live = { socket: 'wss://live.example/live', publish: 'https://live.example/publish', secret: 'a-very-long-live-secret' }
+  it('sends each ball to the live server, without its secret reaching a phone', async () => {
+    const db = drizzle(new PGlite(), { schema })
+    await migrate(db, { migrationsFolder: 'drizzle' })
+    const api = createApp({ db: db as unknown as Db, passcodeHash: HASH, sessionSecret: SECRET, secureCookies: true, cloudinary: null, live })
+    const sent: { url: string; auth: string | null; body: any }[] = [] // eslint-disable-line @typescript-eslint/no-explicit-any
+    let down = false
+    const real = globalThis.fetch
+    globalThis.fetch = (async (url: string, init: RequestInit) => {
+      if (down) throw new Error('down')
+      sent.push({ url, auth: new Headers(init.headers).get('authorization'), body: JSON.parse(init.body as string) })
+      return new Response('{}')
+    }) as typeof fetch
+    try {
+      const headers: Record<string, string> = { 'content-type': 'application/json' }
+      const login = await api.request('/api/login', { method: 'POST', headers, body: JSON.stringify({ passcode: 'friday-night' }) })
+      headers.cookie = login.headers.get('set-cookie')!.split(';')[0]!
+      const id = randomUUID(), events = [start(), ball(4), ball(1)]
+      for (const p of ids) await api.request(`/api/players/${p}`, { method: 'PUT', headers, body: JSON.stringify(player(p)) })
+      sent.length = 0
+      const push = (from: number, list: Ev[]) => api.request(`/api/matches/${id}`, { method: 'PUT', headers, body: JSON.stringify({ deviceId: 'phone-one', createdAt: Date.now(), status: 'live', setup, from, previousId: from ? events[from - 1]!.id : null, events: list }) })
+      const first = await (await push(0, events.slice(0, 2))).json() as { rev: number }
+      const second = await (await push(2, events.slice(2))).json() as { rev: number }
+      expect(second.rev).toBeGreaterThanOrEqual(first.rev)
+      expect(sent).toHaveLength(2)
+      expect(sent[1]).toMatchObject({ url: live.publish, auth: `Bearer ${live.secret}`, body: { type: 'match', from: 2, previousId: events[1]!.id, events: [{ id: events[2]!.id, runs: 1 }], match: { id, owner: 'phone-one', rev: second.rev } } })
+      const health = await (await api.request('/api/health')).text()
+      expect(health).toContain(live.socket)
+      expect(health).not.toContain(live.secret)
+      // A live server that is down never costs a ball.
+      down = true
+      const again = [ball(6)]
+      events.push(...again as typeof events)
+      expect((await push(3, again)).status).toBe(200)
+    } finally { globalThis.fetch = real }
   })
 })

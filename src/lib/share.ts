@@ -45,7 +45,7 @@ export async function drawScorecard(match: Match, s: MatchState, name: (id: stri
   const title = { font: display, weight: 850 }
   g.drawImage(cb, 60, 60, 170, 170)
   text('CHOCO BOYZ', 260, 145, { size: 84, color: gold, ...title })
-  text(`${formatDate(match.createdAt)}  ·  ${s.setup.rules.overs} overs`, 262, 200, { size: 34, color: '#b9ae93' })
+  text(`${formatDate(match.createdAt)}  ·  ${s.setup.rules.overs} over${s.setup.rules.overs > 1 ? 's' : ''}`, 262, 200, { size: 34, color: '#b9ae93' })
   text((s.result?.text ?? 'Match in progress').toUpperCase(), W / 2, 330, { size: 78, align: 'center', color: '#ffd60a', max: W - 130, ...title })
 
   let y = 390

@@ -17,6 +17,10 @@ interface Session {
   loggedIn: boolean
   online: boolean
   sync: 'idle' | 'syncing' | 'error'
+  /** Address of the live server, when there is one. */
+  live: string | null
+  /** Connected to it right now. */
+  realtime: boolean
   loginOpen: boolean
   loginDone: ((ok: boolean) => void) | null
   patch: (p: Partial<Session>) => void
@@ -24,7 +28,7 @@ interface Session {
 export const useSession = create<Session>()(
   persist(
     (set) => ({
-      mode: 'local', photos: false, loggedIn: false, online: navigator.onLine, sync: 'idle', loginOpen: false, loginDone: null,
+      mode: 'local', photos: false, loggedIn: false, online: navigator.onLine, sync: 'idle', live: null, realtime: false, loginOpen: false, loginDone: null,
       patch: (p) => set(p),
     }),
     { name: 'cb-session', partialize: (s) => ({ mode: s.mode, photos: s.photos, loggedIn: s.loggedIn }) },

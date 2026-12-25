@@ -4,7 +4,8 @@ The Friday cricket app: a landing page for the group, and ball-by-ball scoring t
 
 - **Score a match:** players → drag into teams → overs → toss → openers → play
 - **Everything else is worked out:** strike, overs, extras, free hits, scorecards, Player of the Match, rankings
-- **Fix mistakes:** unlimited undo, and any past ball can be edited
+- **Fix mistakes:** unlimited undo, any past ball can be edited, and runs can be moved to the right batter
+- **Follow along:** every ball reaches every phone at once, with an animation and a written timeline
 - **Share:** scorecard as an image, photos with likes, live score on every phone
 
 ## Try it on your computer
@@ -57,7 +58,16 @@ Open the site, press **Start Match** and enter the passcode. Each phone needs it
 
 Never upload `.env` to GitHub. It is already ignored.
 
-### 5. Google Search
+### 5. Instant live updates: Cloudflare
+
+Without this step viewers are about 5 seconds behind. With it, a ball shows on every phone the moment it is scored. The live server has its own repository, `Choco-Boyz-Api`; its README has the steps. Afterwards add two variables in Vercel and redeploy:
+
+- `LIVE_URL`: the address Cloudflare gives the live server, ending in `.workers.dev`
+- `LIVE_SECRET`: the same long secret you entered at Cloudflare
+
+If the live server is ever down, nothing is lost: phones go back to asking every 5 seconds.
+
+### 6. Google Search
 
 1. Open [Search Console](https://search.google.com/search-console), choose **URL prefix** and enter the site's address.
 2. Choose **HTML tag**. Copy the tag into Vercel as `GOOGLE_SITE_VERIFICATION`, redeploy, then press **Verify**.
@@ -68,7 +78,7 @@ Every shared photo gets its own page under `/photos` and is added to the sitemap
 
 With your own domain, also set `SITE_URL` to it.
 
-### 6. Install on a phone
+### 7. Install on a phone
 
 - **Android (Chrome):** press **Install App**.
 - **iPhone (Safari):** press **Install App** and follow the steps: Share → Add to Home Screen. Apple does not let websites install with one button.
@@ -77,8 +87,9 @@ Open it once with internet before going to the ground. After that it works in ai
 
 ## Good to know
 
-- **Only one phone scores at a time.** Others watch live, about 5 seconds behind. Someone else can press **Take over scoring**.
-- **If two phones score the same match** because one was offline, the app shows both versions and you choose. The other one is kept under Settings → Saved copies.
+- **Only one phone scores at a time.** Others watch live. If its battery dies, someone else opens the match and presses **Take over scoring**. The first phone follows the match by itself when it is back.
+- **Runs on the wrong batter?** During a match: More → **Fix a mistake**. Any time later: open the match → **Edit match**. Career totals can be corrected on their own: tap the player → **Edit stats**. That leaves scorecards and ranking points as they are. Tap the ball, then **Wrong batter**. You see both new scores before anything changes. If two names were mixed up, **Swap two players** exchanges their whole batting, or their bowling and wickets, in one innings.
+- **If the first phone had balls that were never sent**, everyone keeps the live version. That phone shows “Another phone took over”, where you can compare and choose. The other version is kept under Settings → Saved copies.
 - **Backup:** Settings → Export saves everything in one file.
 - **Changing the passcode:** run `npm run hash-passcode` again, update both values in Vercel and redeploy. Every phone is then logged out.
 
@@ -94,7 +105,7 @@ Open it once with internet before going to the ground. After that it works in ai
 | Penalty runs | Added to the batting team |
 | Super Over | One over, two wickets, and the team that batted second bats first. If tied again, you may play another |
 | Byes, or a wicket on byes | Only run out and obstructing are offered |
-| Player of the Match | Level on points: the winning side first, then more runs |
+| Player of the Match | Always from the winning team: the most points, then more runs. After a tie, from either team. Best Batter and Best Bowler can come from either team |
 | "Overs" on profiles | Shown as 6-ball overs, whatever the match used |
 | Deleting a player | Possible only before their first match. After that they can be archived |
 | Balance teams | Uses average points per match. New players count as 25 |
@@ -106,7 +117,7 @@ Ranking points are in [`src/engine/points.config.ts`](src/engine/points.config.t
 | Command | Does |
 |---|---|
 | `npm test` | Scoring engine and API tests (the API runs on an in-memory Postgres) |
-| `npm run e2e` | Browser tests: a full offline match, editing, layout at three widths, syncing between two phones. First time: `npx playwright install chromium` |
+| `npm run e2e` | Browser tests: a full offline match, editing, layout at three widths, syncing between two phones, a phone whose battery died. First time: `npx playwright install chromium` |
 | `npm run typecheck`, `npm run lint` | Static checks |
 | `npm run db:generate` | New migration after changing `server/schema.ts` |
 
@@ -115,6 +126,7 @@ src/engine    Pure scoring logic. A match is a list of events; every number is r
 src/lib       IndexedDB, syncing, stores, share image, backup
 src/setup     Start Match steps
 src/score     Live scoring
+src/live      Animations for viewers
 src/landing   Landing page and 3D ball
 server, api   Hono API, Drizzle schema, validation, login
 drizzle       Database migrations
@@ -122,4 +134,6 @@ drizzle       Database migrations
 
 The device writes each ball to IndexedDB first and syncs afterwards. A push sends only the events after the last ones the server confirmed, so retries, undo and edits cannot create duplicates.
 
-App icons and small logos are made from the two original logos by `python3 scripts/brand.py`.
+After saving, the API passes each push to the live server (`LIVE_URL`), which sends it to every open page over a WebSocket.
+
+The drawn players and the duck are cut out by `scripts/film.py`. App icons and small logos are made from the two original logos by `python3 scripts/brand.py`.

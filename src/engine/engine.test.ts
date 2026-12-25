@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   type BallInput, type EventBody, type MatchEvent, type MatchSetup, type Rules,
   allowedDismissals, bowlerBlockedReason, canApply, currentInnings, DEFAULT_RULES, defaultMaxOvers, editEvent,
-  insertBefore, matchLines, rankings, replay, totalExtras, undo,
+  applyFix, bestPlayers, changeBowler, emptyCareer, makeFix, changeStriker, exchangeBatters, exchangeBowlers, insertBefore, matchLines, rankings, replay, totalExtras, undo,
 } from './index'
+import { commentary } from '../lib/commentary'
 import { simulateMatch } from './simulate'
 
 const team = (p: string, n: number) => Array.from({ length: n }, (_, i) => `${p}${i + 1}`)
@@ -241,5 +242,112 @@ describe('other rules', () => {
     expect(rows.length).toBe(12)
     for (let i = 1; i < rows.length; i++) expect(rows[i - 1]!.points).toBeGreaterThanOrEqual(rows[i]!.points)
     expect(rows.reduce((t, r) => t + (r.move ?? 0), 0)).toBe(0)
+  })
+})
+
+describe('putting mistakes right', () => {
+  const id = () => `new${n++}`
+  it('gives one ball to the other batter and leaves the rest alone', () => {
+    const events = [start(), ball(4), ball(1), ball(2), ball()]
+    const r = run(changeStriker(setup(), events, 1, 'one', id))
+    expect(r.bat('A')).toMatchObject({ runs: 1, balls: 1, fours: 0 })
+    expect(r.bat('B')).toMatchObject({ runs: 6, balls: 3, fours: 1 })
+    expect(r.inn.runs).toBe(7)
+    // Doing it again puts everything back, without piling up extra steps.
+    const back = changeStriker(setup(), changeStriker(setup(), events, 1, 'one', id), 2, 'one', id)
+    expect(back.map((e) => e.type)).toEqual(events.map((e) => e.type))
+  })
+
+  it('gives a ball and everything after it to the other batter', () => {
+    const r = run(changeStriker(setup(), [start(), ball(1), ball(4), ball(), ball(1), ball(6)], 2, 'rest', id))
+    expect(r.bat('A')).toMatchObject({ runs: 6, balls: 4 })
+    expect(r.bat('B')).toMatchObject({ runs: 6, balls: 1 })
+  })
+
+  it('moves a wicket with its ball, so that the right batter stays in', () => {
+    const events = [start(), ball(6), ball(0, { wicket: { kind: 'bowled', out: 'A' } }), ev({ type: 'batter', player: 'a1' }), ball(2)]
+    const r = run(changeStriker(setup(), events, 2, 'one', id))
+    expect(r.bat('B')).toMatchObject({ runs: 0, balls: 1, status: 'out' })
+    expect(r.bat('A')).toMatchObject({ runs: 6, balls: 1, status: 'batting' })
+    expect(r.bat('a1').runs).toBe(2)
+  })
+
+  it('works on the last ball of an over and of an innings', () => {
+    const over = [start(), ...dots(5), ball(4), ev({ type: 'bowler', player: 'b2' }), ball(1)]
+    const r = run(changeStriker(setup(), over, 6, 'one', id))
+    expect(r.bat('B')).toMatchObject({ runs: 5, balls: 2 })
+    const done = [start(), ...dots(5), ball(4), chase(), ball(1)]
+    const s = setup({ overs: 1, maxOversPerBowler: 1 })
+    const state = replay(s, changeStriker(s, done, 6, 'one', id))
+    expect(state.issues).toEqual([])
+    expect(state.innings[0]!.batters.map((b) => b.runs)).toEqual([0, 4])
+  })
+
+  it('exchanges a batter sent in by mistake within that innings only', () => {
+    const events = [start(), ball(0, { wicket: { kind: 'bowled', out: 'A' } }), ev({ type: 'batter', player: 'a1' }), ball(4), ball(0, { wicket: { kind: 'bowled', out: 'a1' } }), ev({ type: 'batter', player: 'a2' }), ball(1)]
+    const r = run(exchangeBatters(events, 2, 'a1', 'a2', id))
+    expect(r.bat('a2')).toMatchObject({ runs: 4, status: 'out' })
+    expect(r.bat('a1')).toMatchObject({ runs: 1, status: 'batting' })
+  })
+
+  it('exchanges two bowlers of neighbouring overs, wickets included', () => {
+    const events = [start(), ball(0, { wicket: { kind: 'caught', out: 'A', fielders: ['b2'] } }), ev({ type: 'batter', player: 'a1' }), ...dots(5), ev({ type: 'bowler', player: 'b2' }), ball(4), ...dots(5), ev({ type: 'bowler', player: 'b1' }), ball(1)]
+    const r = run(exchangeBowlers(events, 0, 'b1', 'b2', id))
+    expect(r.bowl('b2')).toMatchObject({ wickets: 1, runs: 1, balls: 7 })
+    expect(r.bowl('b1')).toMatchObject({ wickets: 0, runs: 4, balls: 6 })
+    expect(r.bat('A').dismissal).toMatchObject({ kind: 'caught', bowler: 'b2', fielders: ['b1'] })
+  })
+
+  it('gives one over to another bowler without breaking the next one', () => {
+    const events = [start(), ...dots(6), ev({ type: 'bowler', player: 'b2' }), ...dots(6)]
+    const r = run(changeBowler(events, 0, 'b2', id))
+    expect(r.bowl('b2').balls).toBe(12)
+  })
+
+  it('counts a catch by the bowler as caught and bowled, one catch and one wicket', () => {
+    const r = run([start(), ball(0, { wicket: { kind: 'caught', out: 'A', fielders: ['b1'] } })])
+    expect(r.bat('A').dismissal).toMatchObject({ kind: 'caught_bowled', bowler: 'b1' })
+    expect(matchLines(r.state).find((l) => l.id === 'b1')).toMatchObject({ wickets: 1, catches: 1 })
+  })
+})
+
+describe('awards and commentary', () => {
+  const one = setup({ overs: 1, maxOversPerBowler: 1 })
+  // Alpha make 24 through A and lose: Beta reach 25 with small shares.
+  const lost = [start(), ...[6, 6, 6, 6, 0, 0].map((r) => ball(r)), chase(), ball(6), ball(6), ball(1), ball(6), ball(6)]
+
+  it('gives Player of the Match to the winning side, even when a loser scored more points or was chosen', () => {
+    const s = replay(one, [...lost, ev({ type: 'potm', player: 'A' })])
+    expect(s.result?.winner).toBe(1)
+    const star = matchLines(s).find((l) => l.potm)!
+    expect(star.sides).toContain(1)
+    expect(matchLines(replay(one, [...lost, ev({ type: 'potm', player: 'b2' })])).find((l) => l.potm)!.id).toBe('b2')
+  })
+
+  it('takes the best batter and bowler from either side', () => {
+    const lines = matchLines(replay(one, lost))
+    expect(bestPlayers(lines).batter!.id).toBe('A')
+    expect(bestPlayers(lines).bowler).toBeNull()
+  })
+
+  it('tells the match ball by ball', () => {
+    const events = [start(), ball(1), ball(6), wide(), ball(0, { wicket: { kind: 'caught', out: 'B', fielders: ['b1'] } }), ev({ type: 'batter', player: 'a1' }), ball(4)]
+    const [inn] = commentary(replay(setup(), events), events, (p) => p.toUpperCase())
+    const lines = inn!.overs[0]!.lines.map((l) => [l.text, l.call, l.detail].filter(Boolean).join(' | '))
+    expect(inn!.before[0]!.text).toBe('A and B open the batting. B1 has the ball.')
+    expect(lines).toEqual(['B1 to A | 1 run', 'B1 to B | SIX', 'B1 to B | Wide', 'B1 to B | OUT! | Caught & Bowled', expect.stringMatching(/^B c & b B1, 6 \(2\)$/), 'A1 comes in to bat.', 'B1 to A1 | FOUR'])
+  })
+})
+
+describe('figures corrected by hand', () => {
+  const c = { ...emptyCareer('p'), innings: 2, runs: 30, wickets: 3, highest: { runs: 20, out: true }, best: { wickets: 2, runs: 5 } }
+  it('reads as entered, and later matches add up', () => {
+    const fix = makeFix(c, { ...c, runs: 25, wickets: 4, highest: { runs: 15, out: false } })
+    expect(applyFix(c, fix)).toMatchObject({ innings: 2, runs: 25, wickets: 4, highest: { runs: 15, out: false }, best: { wickets: 2, runs: 5 } })
+    expect(applyFix({ ...c, runs: 40, wickets: 3, highest: { runs: 22, out: true } }, fix)).toMatchObject({ runs: 35, wickets: 4, highest: { runs: 22, out: true } })
+  })
+  it('stores nothing when nothing differs, and never goes below zero', () => {
+    expect(makeFix(c, c)).toBeNull()
+    expect(applyFix(emptyCareer('p'), { add: { runs: -5 } }).runs).toBe(0)
   })
 })

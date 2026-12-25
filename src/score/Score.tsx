@@ -1,21 +1,24 @@
 import * as m from 'framer-motion/m'
 import { ArrowLeft, ArrowLeftRight, Ellipsis, Share2, TriangleAlert, Undo2, Volume2, VolumeX } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router'
-import { ConflictSheet, SyncBadge } from '../components/shell'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router'
+import { AsideNotice, SyncBadge } from '../components/shell'
+import { Awards, Trophy } from '../components/Awards'
+import { MatchDetails } from '../components/MatchDetails'
 import { BallChip, Scorecard } from '../components/Scorecard'
 import { Button, buttonClass, Confirm, cx, Sheet, Stepper } from '../components/ui'
 import {
-  availableBatters, bowlerBlockedReason, bowlingPlayers, currentInnings, type EventBody, formatOvers, type Innings, matchLines, POINTS,
+  availableBatters, bowlerBlockedReason, bowlingPlayers, currentInnings, type EventBody, formatOvers, type Innings, 
   type MatchState, type PlayerId, rate, strikeRate,
 } from '../engine'
-import { stateOf, usePlayers } from '../lib/data'
+import { usePlayers } from '../lib/data'
 import type { Match } from '../lib/db'
 import { celebrate, tap } from '../lib/feedback'
 import { isScorer, useMatch } from '../lib/matchStore'
 import { requireLogin, toast, usePrefs, useSession } from '../lib/session'
 import { shareScorecard } from '../lib/share'
 import { takeOver } from '../lib/sync'
+import { useLivePoll } from '../lib/useLive'
 import { Openers, PickButton } from '../setup/Openers'
 import { BallLog } from './BallLog'
 import { Burst } from './Burst'
@@ -44,8 +47,10 @@ export default function Score() {
   useSession((x) => x.mode)
   const people = usePlayers()
   const nav = useNavigate()
-  const [sheet, setSheet] = useState<OpenSheet | null>(null)
-  const [conflict, setConflict] = useState(true)
+  // "Edit match" on a finished match goes straight to the corrections, and back to the match afterwards.
+  const editing = !!(useLocation().state as { edit?: boolean } | null)?.edit
+  const [sheet, setSheet] = useState<OpenSheet | null>(editing ? { kind: 'log' } : null)
+  useLivePoll(useMemo(() => (match ? [match] : []), [match]))
   useWakeLock()
   useEffect(() => { void load(id) }, [id, load])
   useEffect(() => { document.title = 'Scoring · Choco Boyz Cricket' }, [])
@@ -59,10 +64,11 @@ export default function Score() {
       <main className="mx-auto grid min-h-dvh max-w-md place-items-center p-6 text-center">
         <div><img src="/brand/hex.webp" alt="" width={160} height={178} className="mx-auto mb-4" />
           <h1 className="title mb-2 text-4xl text-gold">Another phone is scoring</h1>
+          {s.result ? <p className="title mb-2 text-3xl text-bright">{s.result.text}</p> : inn && <p aria-live="polite" className="mb-2 font-semibold">{match.setup.teams[inn.batting].name}<span className="title num block text-6xl text-bright">{inn.runs}/{inn.wickets}</span></p>}
           <p className="mb-6 text-dim">Only one device can score at a time. You can watch, or take over from here.</p>
+          <AsideNotice match={match} />
           <div className="grid gap-2"><Link to={`/match/${id}`} className={buttonClass()}>Watch live</Link>
             <Button tone="dark" onClick={async () => { if (await requireLogin()) try { await takeOver(id) } catch { toast('Connect to the internet and try again', 'bad') } }}>Take over scoring</Button></div></div>
-        {match.conflict && conflict && <ConflictSheet match={match} onClose={() => setConflict(false)} />}
       </main>
     )
   }
@@ -80,7 +86,7 @@ export default function Score() {
     <div className="flex h-dvh flex-col lg:grid lg:h-auto lg:min-h-dvh lg:grid-cols-[minmax(0,1fr)_minmax(22rem,26rem)_minmax(0,1.15fr)] lg:grid-rows-[auto_1fr] lg:gap-x-5 lg:px-5">
       <Header match={match} s={s} inn={inn} saved={saved} />
       {s.phase === 'finished'
-        ? <div className="min-h-0 flex-1 overflow-y-auto lg:col-span-3 lg:overflow-visible"><Winner match={match} s={s} people={people} onUndo={doUndo} send={send} onLog={() => setSheet({ kind: 'log' })} /></div>
+        ? <div className="min-h-0 flex-1 overflow-y-auto lg:col-span-3 lg:overflow-visible"><Winner match={match} s={s} people={people} onUndo={doUndo} send={send} onLog={() => setSheet({ kind: 'log' })} quiet={editing} /></div>
         : s.phase === 'start_innings' || s.phase === 'tie_decision'
           ? <div className="min-h-0 flex-1 overflow-y-auto lg:col-span-3 lg:overflow-visible"><Break s={s} people={people} send={send} onUndo={doUndo} /></div>
           : inn && <>
@@ -102,8 +108,7 @@ export default function Score() {
       )}
       {sheet?.kind === 'more' && inn && <More s={s} inn={inn} send={send} open={setSheet} onClose={close} onLeave={() => nav('/')} matchId={match.id} />}
       {sheet?.kind === 'bowler' && inn && <ChangeBowler s={s} inn={inn} people={people} send={send} onClose={close} />}
-      {sheet?.kind === 'log' && <BallLog s={s} events={match.events} people={people} onClose={close} onChange={replaceEvents} />}
-      {match.conflict && conflict && <ConflictSheet match={match} onClose={() => setConflict(false)} />}
+      {sheet?.kind === 'log' && <BallLog s={s} events={match.events} people={people} onClose={editing && s.result ? () => nav(`/match/${id}`, { replace: true }) : close} onChange={replaceEvents} />}
       <Burst hit={burst} />
     </div>
   )
@@ -277,11 +282,11 @@ function More({ s, inn, send, open, onClose, onLeave, matchId }: { s: MatchState
   return (
     <Sheet title="More" onClose={onClose}>
       <div className="grid gap-2">
-        <button type="button" className={row} onClick={() => open({ kind: 'log' })}>Edit a past ball</button>
+        <button type="button" className={row} onClick={() => open({ kind: 'log' })}>Fix a mistake</button>
         <button type="button" className={row} onClick={() => open({ kind: 'bowler' })}>Change bowler</button>
         <button type="button" className={row} onClick={() => open({ kind: 'wicket', delivery: { extra: 'none' } })}>Retire a batter</button>
         <button type="button" className={row} onClick={() => setAsk('penalty')}>Penalty runs</button>
-        <Link to={`/match/${matchId}`} className={cx(row, 'flex items-center lg:hidden')}>Full scorecard</Link>
+        <Link to={`/match/${matchId}`} className={cx(row, 'flex items-center')}>Scorecard and timeline</Link>
         <button type="button" className={row} onClick={onLeave}>Leave and continue later</button>
         <button type="button" className={row} onClick={() => setAsk('end')}>End innings</button>
         <button type="button" className={cx(row, 'text-wicket')} onClick={() => setAsk('abandon')}>Abandon match</button>
@@ -322,15 +327,13 @@ function Break({ s, people, send, onUndo }: { s: MatchState; people: People; sen
 
 const CONFETTI = ['#ffd60a', '#f5c542', '#fff1b8', '#ff9f0a', '#2ed3ff', '#b26bff', '#2ee676', '#e8e8e8']
 
-function Winner({ match, s, people, onUndo, send, onLog }: { match: Match; s: MatchState; people: People; onUndo: () => void; send: Send; onLog: () => void }) {
+function Winner({ match, s, people, onUndo, send, onLog, quiet }: { quiet: boolean; match: Match; s: MatchState; people: People; onUndo: () => void; send: Send; onLog: () => void }) {
   const r = s.result!
-  const lines = matchLines(stateOf(match)).sort((a, b) => b.total - a.total)
-  const star = lines.find((l) => l.potm)
   const won = r.winner !== null
-  useEffect(() => { if (won) celebrate('win') }, [won])
+  useEffect(() => { if (won && !quiet) celebrate('win') }, [won, quiet])
   return (
     <div className="relative">
-      {won && <div aria-hidden className="pointer-events-none fixed inset-0 z-10 overflow-hidden motion-reduce:hidden">
+      {won && !quiet && <div aria-hidden className="pointer-events-none fixed inset-0 z-10 overflow-hidden motion-reduce:hidden">
         {Array.from({ length: 60 }, (_, i) => <span key={i} className="absolute top-0 h-3 w-2 animate-[fall_linear_both]" style={{ left: `${(i * 37) % 100}%`, background: CONFETTI[i % 8], animationDuration: `${2.6 + (i % 7) * 0.4}s`, animationDelay: `${(i % 12) * 0.16}s`, '--dx': `${((i * 53) % 120) - 60}px`, '--r': `${360 + ((i * 97) % 720)}deg` } as React.CSSProperties} />)}
       </div>}
       <div className="mx-auto max-w-3xl px-4 py-6">
@@ -343,32 +346,15 @@ function Winner({ match, s, people, onUndo, send, onLog }: { match: Match; s: Ma
           {won && <p className="mt-1 text-xl font-bold" data-testid="result">{r.text}</p>}
           <p className="num mt-2 text-dim">{s.innings.map((i) => `${s.setup.teams[i.batting].name} ${i.runs}/${i.wickets}${i.superOver ? ' (SO)' : ''}`).join(' · ')}</p>
         </div>
-        {r.type !== 'no_result' && star && (
-          <section className="cut my-6 border border-gold bg-pit p-4">
-            <h2 className="mb-2 font-bold text-gold">Player of the Match</h2>
-            <PickButton id={star.id} people={people} selected tag={`${star.total} points · ${star.runs} runs · ${star.wickets} wickets`} onClick={() => {}} />
-            <label className="mt-3 block text-sm text-dim">Change
-              <select className="field mt-1" value={star.id} onChange={(e) => send({ type: 'potm', player: e.target.value })}>{lines.map((l) => <option key={l.id} value={l.id}>{people.name(l.id)} ({l.total - (l.potm ? POINTS.playerOfMatch : 0)})</option>)}</select></label>
-          </section>
-        )}
+        <Awards s={s} people={people} className="my-6" onChange={(player) => send({ type: 'potm', player })} />
         <div className="my-6 grid grid-cols-2 gap-2">
           <Button className="px-2" onClick={() => void shareScorecard(match, s, people.name)}><Share2 aria-hidden size={18} />Share</Button>
           <Link to="/start" className={buttonClass('dark', 'px-2')}>New match</Link>
           <Button tone="ghost" className="px-2 text-sm" onClick={onUndo}><Undo2 aria-hidden size={18} />Undo last step</Button>
-          <Button tone="ghost" className="px-2 text-sm" onClick={onLog}>Edit a past ball</Button>
+          <Button tone="ghost" className="px-2 text-sm" onClick={onLog}>Fix a mistake</Button>
         </div>
-        <Scorecard s={s} people={people} />
+        <MatchDetails s={s} events={match.events} people={people} />
       </div>
     </div>
-  )
-}
-
-function Trophy() {
-  return (
-    <svg viewBox="0 0 64 72" width="92" aria-hidden>
-      <defs><linearGradient id="tr" x1="0" y1="0" x2="1" y2="1"><stop stopColor="#fff1b8" /><stop offset=".4" stopColor="#f5c542" /><stop offset="1" stopColor="#7a5518" /></linearGradient></defs>
-      <g fill="url(#tr)" stroke="#000" strokeWidth="1.5" strokeLinejoin="bevel"><path d="M12 10H2v8c0 9 6 15 14 16l-1-6c-4-1-7-5-7-10v-2h5zM52 10h10v8c0 9-6 15-14 16l1-6c4-1 7-5 7-10v-2h-5z" /><path d="M12 4h40v18c0 13-8 22-20 22S12 35 12 22z" /><path d="M28 43h8v11h-8z" /><path d="M18 54h28l4 6v8H14v-8z" /></g>
-      <path d="M32 12l3 7 7 .6-5.400 4.600 1.700 7L32 27.500 25.700 31.200l1.700-7L22 19.600l7-.6z" fill="#000" />
-    </svg>
   )
 }

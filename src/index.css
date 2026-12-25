@@ -123,6 +123,8 @@
 @keyframes fall { from { transform: translate3d(0, -12vh, 0) rotate(0); } to { transform: translate3d(var(--dx), 112vh, 0) rotate(var(--r)); } }
 @keyframes float-heart { from { transform: translate(-50%, 0) scale(0.6); opacity: 1; } to { transform: translate(calc(-50% + var(--dx)), -90px) scale(1.5); opacity: 0; } }
 @keyframes pulse-op { 50% { opacity: 0.35; } }
+@keyframes call-in { 0% { transform: scale(2.4) rotate(-6deg); opacity: 0; } 14% { transform: scale(0.92); opacity: 1; } 22%, 78% { transform: scale(1); opacity: 1; } 100% { transform: scale(0.8) translateY(-20%); opacity: 0; } }
+@keyframes fade-late { from { opacity: 0; } }
 @keyframes spin-slow { to { transform: rotate(360deg); } }
 
 @media (prefers-reduced-motion: reduce) {
