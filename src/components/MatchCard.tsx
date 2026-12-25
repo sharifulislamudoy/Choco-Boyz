@@ -10,7 +10,7 @@ export function MatchCard({ match, people, room }: { /** Keeps the bottom right 
   const live = match.status === 'live'
   return (
     <Link to={`/match/${match.id}`} className="cut block h-full border border-line bg-pit p-4 transition-colors hover:border-gold">
-      <p className="mb-3 flex justify-between text-sm text-dim"><span>{formatDate(match.createdAt)}{match.demo && ' · demo'}</span>{live ? <b className="text-wicket">Live</b> : <span>{match.setup.rules.overs} overs</span>}</p>
+      <p className="mb-3 flex justify-between text-sm text-dim"><span>{formatDate(match.createdAt)}{match.demo && ' · demo'}</span>{live ? <b className="text-wicket">Live</b> : <span>{match.setup.rules.overs} over{match.setup.rules.overs > 1 && 's'}</span>}</p>
       {match.setup.teams.map((t, side) => {
         const inn = s.innings.find((i) => i.batting === side && !i.superOver)
         const won = s.result?.winner === side
@@ -24,7 +24,7 @@ export function MatchCard({ match, people, room }: { /** Keeps the bottom right 
         )
       })}
       <p className={`mt-3 border-t border-line pt-3 font-semibold text-gold ${room ? 'pr-9' : ''}`}>{s.result?.text ?? 'In progress'}</p>
-      {star && <p className={`text-sm text-dim ${room ? 'pr-9' : ''}`}>Best player: {people.name(star.id)}</p>}
+      {star && <p className={`text-sm text-dim ${room ? 'pr-9' : ''}`}>Player of the Match: {people.name(star.id)}</p>}
     </Link>
   )
 }

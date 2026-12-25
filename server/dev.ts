@@ -25,7 +25,7 @@ else {
   console.log('In-memory database. Passcode: friday')
 }
 const app = createApp({
-  db, secureCookies: false, cloudinary: env.cloudinary,
+  db, secureCookies: false, cloudinary: env.cloudinary, live: test ? readEnv(process.env).live : env.live,
   passcodeHash: env.databaseUrl ? env.passcodeHash : hashPasscode('friday'),
   sessionSecret: env.databaseUrl ? env.sessionSecret : 'development-only-secret-development-only',
 })

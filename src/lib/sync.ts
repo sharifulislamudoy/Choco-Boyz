@@ -1,5 +1,5 @@
 import { db, deviceId, type Match, type Moment, type Player, type RemoteMatch, type Setting, type TeamName, uuid, wipeMatch } from './db'
-import { useSession } from './session'
+import { toast, useSession } from './session'
 
 export class ApiError extends Error {
   status: number
@@ -44,6 +44,12 @@ async function dropMatch(id: string) {
   listeners.forEach((f) => f(id))
 }
 
+const ids = (m: { events: { id: string }[] }) => m.events.map((e) => e.id)
+
+/**
+ * The server's version is what everybody sees, so this phone follows it as soon as another phone holds the scoring.
+ * Balls that only this phone knows are set aside and kept under "saved copies", never dropped.
+ */
 export async function applyRemoteMatch(r: RemoteMatch, force = false) {
   if (r.deleted) {
     // Deleted for everyone, even if this phone still had unsent balls.
@@ -51,15 +57,49 @@ export async function applyRemoteMatch(r: RemoteMatch, force = false) {
     return
   }
   let changed = false
-  await db.transaction('rw', db.matches, async () => {
+  let aside: RemoteMatch | null = null
+  await db.transaction('rw', db.matches, db.copies, async () => {
     const local = await db.matches.get(r.id)
-    if (local && (local.dirty || local.conflict) && !force) return
-    const ids = r.events.map((e) => e.id)
-    if (local && !force && same(local.synced, ids) && local.owner === r.owner && local.deleted === r.deleted && local.status === r.status) return
-    await db.matches.put({ ...r, updatedAt: Date.now(), dirty: 0, synced: ids, conflict: null })
+    if (local && !force) {
+      // An answer that was still on its way when something newer arrived.
+      if ((r.rev ?? 0) < (local.rev ?? 0)) return
+      // Still this phone's match: its unsent balls go up with the next sync.
+      if (local.dirty && (!r.owner || r.owner === deviceId)) return
+      if (!local.dirty && same(local.synced, ids(r)) && local.owner === r.owner && local.deleted === r.deleted && local.status === r.status) {
+        if (r.rev !== local.rev) await db.matches.update(r.id, { rev: r.rev })
+        return
+      }
+    }
+    const known = new Set(ids(r))
+    if (local?.dirty && !local.deleted && local.events.some((e) => !known.has(e.id))) {
+      aside = { id: r.id, createdAt: local.createdAt, status: local.status, setup: local.setup, events: local.events, deleted: false, owner: deviceId }
+      await db.copies.put({ id: uuid(), matchId: r.id, savedAt: Date.now(), match: aside })
+    }
+    const kept = aside ?? (local?.aside?.events.some((e) => !known.has(e.id)) ? local.aside : null)
+    await db.matches.put({ ...r, updatedAt: Math.max(Date.now(), (local?.updatedAt ?? 0) + 1), dirty: 0, synced: ids(r), aside: kept })
     changed = true
   })
   if (changed) listeners.forEach((f) => f(r.id))
+  if (aside && r.owner !== deviceId) toast('Another phone took over the scoring. This one now follows it.')
+}
+
+/** One change as the live server sends it: the steps from `from` on. */
+export interface LiveMatch { type: 'match'; match: Omit<RemoteMatch, 'events' | 'deleted'>; from: number; previousId: string | null; events: RemoteMatch['events'] }
+export type LiveMessage = LiveMatch | { type: 'deleted'; id: string } | { type: 'changed' }
+
+export async function applyLive(msg: LiveMessage) {
+  if (msg.type === 'deleted') return applyRemoteMatch({ id: msg.id, deleted: true } as RemoteMatch)
+  if (msg.type === 'changed') return queueSync(300 + Math.random() * 1500)
+  const local = await db.matches.get(msg.match.id)
+  if (local?.deleted || (local && (msg.match.rev ?? 0) <= (local.rev ?? 0))) return
+  if (local?.dirty) {
+    // The echo of this phone's own ball, or somebody took over: then the full version is needed.
+    if (msg.match.owner !== deviceId) queueSync(0)
+    return
+  }
+  const before = local?.events ?? []
+  if (msg.from > 0 && before[msg.from - 1]?.id !== msg.previousId) return queueSync(0)
+  await applyRemoteMatch({ ...msg.match, deleted: false, events: [...before.slice(0, msg.from), ...msg.events] })
 }
 
 async function uploadIfNeeded(photo: string | null, id: string, kind: 'players' | 'moments') {
@@ -92,14 +132,14 @@ async function pushMatch(m: Match) {
   let from = 0
   while (from < m.synced.length && from < m.events.length && m.synced[from] === m.events[from]!.id) from++
   const send = (start: number) =>
-    api<{ owner: string }>(`/matches/${m.id}`, {
+    api<{ owner: string; rev: number }>(`/matches/${m.id}`, {
       method: 'PUT',
       json: {
         deviceId, createdAt: m.createdAt, status: m.status, setup: m.setup, from: start,
         previousId: start ? m.events[start - 1]!.id : null, events: m.events.slice(start),
       },
     })
-  let res: { owner: string }
+  let res: { owner: string; rev: number }
   try {
     res = await send(from).catch((e) => {
       if (e instanceof ApiError && e.status === 409) return send(0)
@@ -108,20 +148,15 @@ async function pushMatch(m: Match) {
   } catch (e) {
     if (e instanceof ApiError && e.status === 410) return dropMatch(m.id)
     if (e instanceof ApiError && e.status === 423) {
-      const { match } = e.body as { match: RemoteMatch }
-      const ids = match.events.map((x) => x.id)
-      if (same(ids, m.events.map((x) => x.id))) await applyRemoteMatch(match, true)
-      else await db.matches.update(m.id, { conflict: match, owner: match.owner })
-      listeners.forEach((f) => f(m.id))
-      return
+      return applyRemoteMatch((e.body as { match: RemoteMatch }).match, true)
     }
     throw e
   }
-  const sent = m.events.map((e) => e.id)
   await db.transaction('rw', db.matches, async () => {
     const now = await db.matches.get(m.id)
-    if (!now) return
-    await db.matches.update(m.id, { synced: sent, owner: res.owner, dirty: now.updatedAt === m.updatedAt ? 0 : 1 })
+    // Another phone may have taken over since.
+    if (!now || (now.rev ?? 0) > res.rev) return
+    await db.matches.update(m.id, { synced: ids(m), owner: res.owner, rev: res.rev, dirty: now.updatedAt === m.updatedAt ? 0 : 1 })
   })
   listeners.forEach((f) => f(m.id))
 }
@@ -136,7 +171,7 @@ async function pushAll() {
     await api(`/settings/${s.key}`, { method: 'PUT', json: { value: s.value } })
     await db.settings.update(s.key, { dirty: 0 })
   }
-  for (const m of await db.matches.where('dirty').equals(1).toArray()) if (!m.demo && !m.conflict) await pushMatch(m)
+  for (const m of await db.matches.where('dirty').equals(1).toArray()) if (!m.demo) await pushMatch(m)
   for (const m of await db.moments.where('dirty').equals(1).toArray()) {
     if (m.demo) continue
     const photo = m.deleted ? m.photo : await uploadIfNeeded(m.photo, m.id, 'moments')
@@ -163,8 +198,10 @@ async function pushLikes() {
   })
 }
 
+// A new name makes every phone fetch everything once more, including phones that were stuck on an old score.
+const SINCE = 'cb-since-2'
 async function pull() {
-  const since = Number(localStorage.getItem('cb-since') ?? 0)
+  const since = Number(localStorage.getItem(SINCE) ?? 0)
   const data = await api<Pull>(`/bootstrap?since=${since}`)
   const at = Date.now()
   await db.transaction('rw', db.players, db.teamNames, db.settings, db.moments, async () => {
@@ -177,14 +214,16 @@ async function pull() {
     for (const m of data.moments) if (!(await db.moments.get(m.id))?.dirty) await db.moments.put({ ...m, dirty: 0, updatedAt: at })
   })
   for (const m of data.matches) await applyRemoteMatch(m)
-  localStorage.setItem('cb-since', String(data.now))
+  localStorage.setItem(SINCE, String(data.now))
 }
 
+let checkedAt = 0
 export async function checkServer() {
   const { patch } = useSession.getState()
   try {
-    const h = await api<{ database: boolean; photos: boolean; loggedIn: boolean }>('/health')
-    patch({ online: true, mode: h.database ? 'shared' : 'local', photos: h.photos, loggedIn: h.loggedIn })
+    const h = await api<{ database: boolean; photos: boolean; loggedIn: boolean; live?: string | null }>('/health')
+    patch({ online: true, mode: h.database ? 'shared' : 'local', photos: h.photos, loggedIn: h.loggedIn, live: h.live ?? null })
+    checkedAt = Date.now()
   } catch (e) {
     // An answer that is not ours means no API is deployed. No answer at all just means offline.
     if (e instanceof ApiError && (e.status === 404 || e.status === 405 || e.status === 501)) patch({ online: true, mode: 'local' })
@@ -200,16 +239,25 @@ export function syncNow(): Promise<void> {
     const { patch } = useSession.getState()
     do {
       again = false
-      await checkServer()
+      // Skipped between two balls, so that a ball reaches the others sooner.
+      if (!useSession.getState().online || Date.now() - checkedAt > 30_000) await checkServer()
       const s = useSession.getState()
       if (s.mode === 'local' || !s.online) { patch({ sync: 'idle' }); return }
       patch({ sync: 'syncing' })
       try {
-        if (s.loggedIn) await pushAll()
+        // A failed upload must not keep this phone from seeing what the others did.
+        let failed: unknown
+        if (s.loggedIn) await pushAll().catch((e) => {
+          if (e instanceof TypeError) throw e
+          if (e instanceof ApiError && e.status === 401) patch({ loggedIn: false })
+          else failed = e
+        })
         await pushLikes().catch((e) => { if (!(e instanceof ApiError && e.status === 429)) throw e })
         await pull()
+        if (failed) throw failed
         patch({ sync: 'idle' })
       } catch (e) {
+        checkedAt = 0
         if (e instanceof ApiError && e.status === 401) patch({ loggedIn: false, sync: 'idle' })
         else if (e instanceof TypeError) patch({ online: false, sync: 'idle' })
         else { console.error('Sync failed', e); patch({ sync: 'error' }) }
@@ -220,9 +268,14 @@ export function syncNow(): Promise<void> {
 }
 
 let timer: ReturnType<typeof setTimeout> | undefined
-export function queueSync() {
+let due = 0
+export function queueSync(delay = 500) {
+  const at = Date.now() + delay
+  // A pending earlier sync is not pushed back by a later, less urgent one.
+  if (timer && due <= at && delay !== 500) return
   clearTimeout(timer)
-  timer = setTimeout(() => void syncNow(), 500)
+  due = at
+  timer = setTimeout(() => { timer = undefined; void syncNow() }, delay)
 }
 
 export function startSync() {
@@ -243,25 +296,26 @@ export async function pullLive(knownLive: string[]) {
 export async function takeOver(id: string) {
   const { match } = await api<{ match: RemoteMatch }>(`/matches/${id}/lock`, { method: 'POST', json: { deviceId } })
   const local = await db.matches.get(id)
-  if (local?.dirty) await db.matches.update(id, { conflict: match, owner: match.owner })
+  const mine = local?.dirty ? local : local?.aside
+  // Nobody scored in between: this phone's unsent balls simply continue the match.
+  if (mine && mine.events.length > match.events.length && match.events.every((e, i) => e.id === mine.events[i]!.id)) await keepMine(id, mine, match)
   else await applyRemoteMatch(match, true)
-  listeners.forEach((f) => f(id))
 }
 
-/** Keeps the chosen version live and files the other one under "saved copies". Nothing is thrown away. */
-export async function resolveConflict(id: string, keep: 'mine' | 'theirs') {
+async function keepMine(id: string, mine: Pick<RemoteMatch, 'events' | 'setup' | 'status'>, server: RemoteMatch) {
+  const { events, setup, status } = mine
+  const at = (await db.matches.get(id))?.updatedAt ?? 0
+  await db.matches.update(id, { events, setup, status, owner: deviceId, rev: server.rev, synced: ids(server), aside: null, dirty: 1, updatedAt: Math.max(Date.now(), at + 1) })
+  listeners.forEach((f) => f(id))
+  queueSync()
+}
+
+/** Keeps the chosen version live. The other one stays under "saved copies". */
+export async function resolveAside(id: string, keep: 'mine' | 'theirs') {
   const m = await db.matches.get(id)
-  if (!m?.conflict) return
-  const mine: RemoteMatch = { id, createdAt: m.createdAt, status: m.status, setup: m.setup, events: m.events, deleted: false, owner: deviceId }
-  const copy = (match: RemoteMatch) => db.copies.put({ id: uuid(), matchId: id, savedAt: Date.now(), match })
-  if (keep === 'theirs') {
-    await copy(mine)
-    await applyRemoteMatch(m.conflict, true)
-  } else {
-    const { match } = await api<{ match: RemoteMatch }>(`/matches/${id}/lock`, { method: 'POST', json: { deviceId } })
-    await copy(match)
-    await db.matches.update(id, { conflict: null, owner: deviceId, synced: match.events.map((e) => e.id), dirty: 1, updatedAt: Date.now() })
-    listeners.forEach((f) => f(id))
-    queueSync()
-  }
+  if (!m?.aside) return
+  if (keep === 'theirs') { await db.matches.update(id, { aside: null }); return }
+  const { match } = await api<{ match: RemoteMatch }>(`/matches/${id}/lock`, { method: 'POST', json: { deviceId } })
+  await db.copies.put({ id: uuid(), matchId: id, savedAt: Date.now(), match })
+  await keepMine(id, m.aside, match)
 }

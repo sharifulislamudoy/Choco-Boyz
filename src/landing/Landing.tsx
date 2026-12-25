@@ -13,6 +13,7 @@ import type { Match, Player } from '../lib/db'
 import { isScorer } from '../lib/matchStore'
 import { requireLogin, useSession } from '../lib/session'
 import { useLivePoll } from '../lib/useLive'
+import { LiveStage } from '../live/LiveStage'
 import { HeroBall } from './HeroBall'
 import { Moments } from './Moments'
 import { Rankings } from './Rankings'
@@ -99,9 +100,11 @@ function Countdown() {
 function LiveCard({ match, people }: { match: Match; people: ReturnType<typeof usePlayers> }) {
   const s = stateOf(match)
   const inn = currentInnings(s)
+  const mine = isScorer(match)
   if (!inn) return null
   return (
-    <Link to={isScorer(match) ? `/score/${match.id}` : `/match/${match.id}`} className="cut mx-auto block max-w-md border border-wicket bg-pit p-4 text-left md:mx-0">
+    <Link to={mine ? `/score/${match.id}` : `/match/${match.id}`} className="cut mx-auto block max-w-md border border-wicket bg-pit p-4 text-left md:mx-0">
+      {!mine && <LiveStage key={match.id} match={match} s={s} name={people.name} className="mb-3" />}
       <p className="flex items-center gap-2 text-sm font-bold text-wicket"><span aria-hidden className="size-2.5 animate-[pulse-op_1.2s_infinite] rounded-full bg-wicket" />Live now</p>
       <p className="flex items-baseline justify-between gap-3"><span className="title min-w-0 truncate text-2xl">{match.setup.teams[inn.batting].name}</span><span className="title num text-5xl text-bright">{inn.runs}/{inn.wickets}</span></p>
       <p className="num flex justify-between gap-3 text-sm text-dim"><span className="truncate">{[inn.striker, inn.nonStriker].filter((x): x is string => !!x).map((p) => `${people.name(p)} ${inn.batters.find((b) => b.id === p)?.runs ?? 0}`).join(' · ')}</span><span className="shrink-0">{formatOvers(inn.legalBalls, match.setup.rules.ballsPerOver)} / {inn.oversLimit} ov</span></p>

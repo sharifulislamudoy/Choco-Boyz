@@ -99,6 +99,7 @@ export function WicketSheet({ s, people, delivery, onClose, send }: { s: MatchSt
     return <Sheet title={kind === 'caught' ? 'Who caught it?' : 'Who stumped?'} onClose={onClose}>
       {back}
       <div className="grid grid-cols-2 gap-2">
+        {kind === 'caught' && inn.bowler && <div className="col-span-2 grid"><PickButton id={inn.bowler} people={people} tag="Bowler: caught & bowled" onClick={() => ball('caught_bowled')} /></div>}
         {field.filter((p) => p !== inn.bowler).map((p) => <PickButton key={p} id={p} people={people} onClick={() => ball(kind, { fielders: [p] })} />)}
         <button type="button" className={tile} onClick={() => ball(kind, { fielders: [SUBSTITUTE] })}>Substitute</button>
       </div>

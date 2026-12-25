@@ -1,8 +1,8 @@
 import { TriangleAlert } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import {
-  allowedDismissals, availableBatters, type BallInput, bowlingPlayers, currentInnings, type Dismissal, DISMISSAL_NAMES, editEvent,
-  type EventBody, type Extra, insertBefore, type MatchEvent, type MatchState, removeEvent, replay, resolveDelivery, SUBSTITUTE,
+  allowedDismissals, availableBatters, type BallInput, battingPlayers, bowlingPlayers, changeStriker, currentInnings, type Dismissal, DISMISSAL_NAMES, editEvent,
+  type EventBody, exchangeBatters, type Extra, insertBefore, type MatchEvent, type MatchState, type PlayerId, removeEvent, replay, resolveDelivery, SUBSTITUTE,
 } from '../engine'
 import { Button, Confirm, cx, Sheet, Tabs, Toggle } from '../components/ui'
 import { BallChip } from '../components/Scorecard'
@@ -11,18 +11,21 @@ import { PickButton } from '../setup/Openers'
 import type { People } from './Sheets'
 
 type Editing = { index: number; insert?: boolean } | null
+type What = 'batter' | 'bowler' | 'striker' | 'nonStriker' | 'opener'
+const ASK: Record<What, string> = { batter: 'Which batter?', bowler: 'Which bowler?', striker: 'Who faced the first ball?', nonStriker: 'Who was at the other end?', opener: 'Who opened the bowling?' }
 const stamp = (body: EventBody) => ({ ...body, id: uuid() }) as MatchEvent
 
 /** Every step of the match. Any ball can be changed; whatever stops fitting is flagged, never dropped quietly. */
 export function BallLog({ s, events, people, onChange, onClose }: { s: MatchState; events: MatchEvent[]; people: People; onChange: (e: MatchEvent[]) => void; onClose: () => void }) {
   const [editing, setEditing] = useState<Editing>(null)
-  const [choose, setChoose] = useState<{ index: number; what: 'batter' | 'bowler'; replace?: boolean } | null>(null)
+  const [choose, setChoose] = useState<{ index: number; what: What; replace?: boolean } | null>(null)
+  const [wrong, setWrong] = useState<number | null>(null)
   const [remove, setRemove] = useState<string | null>(null)
   const issues = new Map(s.issues.map((i) => [i.index, i]))
   const records = useMemo(() => new Map(s.innings.flatMap((i) => i.overs.flatMap((o) => o.balls)).map((b) => [b.eventId, b])), [s])
   const describe = (e: MatchEvent): string => {
     switch (e.type) {
-      case 'innings_start': return `Innings: ${s.setup.teams[e.batting].name} batting`
+      case 'innings_start': return `${s.setup.teams[e.batting].name} batting`
       case 'batter': return `${people.name(e.player)} comes in`
       case 'bowler': return `${people.name(e.player)} to bowl${e.midOver ? ' (mid-over)' : ''}`
       case 'retire': return `${people.name(e.player)} retired ${e.kind}`
@@ -38,15 +41,23 @@ export function BallLog({ s, events, people, onChange, onClose }: { s: MatchStat
   }
   const small = 'cut-sm min-h-12 border border-line px-3 text-sm font-bold'
   return (
-    <Sheet title="All balls" onClose={onClose} wide>
+    <Sheet title="Fix a mistake" onClose={onClose} wide>
       {s.issues.length > 0
         ? <p role="alert" className="cut mb-3 flex gap-2 border border-wicket bg-black p-3 font-semibold"><TriangleAlert aria-hidden className="shrink-0 text-wicket" /><span>{s.issues.length} step{s.issues.length > 1 ? 's do' : ' does'} not fit any more and {s.issues.length > 1 ? 'are' : 'is'} not being counted. Start with the first one: fixing it often fixes the rest.</span></p>
-        : <p className="mb-3 text-dim">Tap a ball to change it. Everything after it is worked out again.</p>}
+        : <ul className="mb-4 space-y-1 text-sm text-dim">
+            <li><b className="text-cream">Runs went to the wrong batter?</b> Tap the ball, then “Wrong batter”.</li>
+            <li><b className="text-cream">Wrong player sent in or bowling?</b> Press Change next to their name.</li>
+            <li><b className="text-cream">Wrong runs or wicket?</b> Tap the ball and correct it.</li>
+          </ul>}
       <ol className="space-y-1.5">
         {events.map((e, index) => {
           const issue = issues.get(index)
           const r = records.get(e.id)
           const first = s.issues[0]?.index === index
+          if (e.type === 'innings_start' && !issue)
+            return <li key={e.id} className="cut mt-3 border border-gold-lo bg-pit px-3 pb-1 pt-2.5 first:mt-0"><p className="title text-xl text-gold">{describe(e)}</p>
+              {([['striker', 'First to face', e.striker], ['nonStriker', 'Other end', e.nonStriker], ['opener', 'First bowler', e.bowler]] as const).map(([what, label, p]) => <p key={what} className="flex min-h-12 items-center justify-between gap-2 text-sm"><span className="min-w-0 truncate"><span className="text-dim">{label}:</span> <b>{people.name(p)}</b></span>
+                <button type="button" aria-label={`Change ${people.name(p)}, ${label.toLowerCase()}`} className="min-h-12 px-3 font-bold text-gold" onClick={() => setChoose({ index, what, replace: true })}>Change</button></p>)}</li>
           if (e.type !== 'ball' && !issue)
             return <li key={e.id} className="flex min-h-9 items-center justify-between gap-2 border-l-2 border-gold-lo pl-3 text-sm text-dim"><span>{describe(e)}</span>
               {(e.type === 'batter' || e.type === 'bowler') && <button type="button" className="min-h-12 px-3 font-bold text-gold" onClick={() => setChoose({ index, what: e.type as 'batter' | 'bowler', replace: true })}>Change</button>}</li>
@@ -72,22 +83,32 @@ export function BallLog({ s, events, people, onChange, onClose }: { s: MatchStat
           const next = editing.insert ? insertBefore(events, at.id, stamp(body)) : editEvent(events, at.id, body, 'preview')
           return replay(s.setup, next).issues.length
         }}
+        onWrongBatter={editing.insert || events[editing.index]!.type !== 'ball' ? undefined : () => { setWrong(editing.index); setEditing(null) }}
         onDelete={editing.insert ? undefined : () => { setRemove(events[editing.index]!.id); setEditing(null) }}
         onSave={(body) => {
           const at = events[editing.index]!
           onChange(editing.insert ? insertBefore(events, at.id, stamp(body)) : editEvent(events, at.id, body, uuid()))
           setEditing(null)
         }} />}
+      {wrong !== null && <WrongBatter s={s} events={events} index={wrong} people={people} onClose={() => setWrong(null)} onSave={(next) => { onChange(next); setWrong(null) }} />}
       {choose && (() => {
-        const before = replay(s.setup, events.slice(0, choose.index))
-        const inn = currentInnings(before)
+        const { index, what, replace } = choose
+        const at = events[index]!
+        const before = replay(s.setup, events.slice(0, index))
+        // For the opening three, the innings as it stands right after its first step.
+        const inn = currentInnings(at.type === 'innings_start' ? replay(s.setup, events.slice(0, index + 1)) : before)
+        const now: PlayerId | null = at.type === 'innings_start' ? (what === 'striker' ? at.striker : what === 'nonStriker' ? at.nonStriker : at.bowler) : at.type === 'batter' || at.type === 'bowler' ? at.player : null
         const crease = [inn?.striker, inn?.nonStriker]
-        const list = !inn ? [] : choose.what === 'batter' ? availableBatters(before, inn) : bowlingPlayers(before, inn).filter((p) => !crease.includes(p))
-        return <Sheet title={choose.what === 'batter' ? 'Which batter?' : 'Which bowler?'} onClose={() => setChoose(null)}>
+        const batting = what === 'batter' || what === 'striker' || what === 'nonStriker'
+        const list = (!inn ? [] : what === 'batter' ? availableBatters(before, inn) : batting ? battingPlayers(before, inn).filter((p) => p !== (at.type === 'innings_start' ? at.bowler : null)) : bowlingPlayers(before, inn).filter((p) => !crease.includes(p))).filter((p) => p !== now)
+        return <Sheet title={ASK[what]} onClose={() => setChoose(null)}>
+          {batting && replace && now && <p className="mb-3 text-sm text-dim">Everything recorded for {people.name(now)} from here on goes to the player you choose.</p>}
           <div className="grid grid-cols-2 gap-2">{list.map((p) => <PickButton key={p} id={p} people={people} onClick={() => {
-            const at = events[choose.index]!
-            const body: EventBody = choose.what === 'batter' ? { type: 'batter', player: p } : { type: 'bowler', player: p, override: true, ...(at.type === 'bowler' && at.midOver ? { midOver: true } : {}) }
-            onChange(choose.replace ? editEvent(events, at.id, body, uuid()) : insertBefore(events, at.id, stamp(body)))
+            const bowler: EventBody = { type: 'bowler', player: p, override: true, ...(at.type === 'bowler' && at.midOver ? { midOver: true } : {}) }
+            onChange(batting && replace && now ? exchangeBatters(events, index, now, p, uuid)
+              : what === 'opener' && at.type === 'innings_start' ? editEvent(events, at.id, { ...at, bowler: p }, uuid())
+              : replace ? editEvent(events, at.id, bowler, uuid())
+              : insertBefore(events, at.id, stamp(what === 'batter' ? { type: 'batter', player: p } : bowler)))
             setChoose(null)
           }} />)}</div>
         </Sheet>
@@ -97,10 +118,41 @@ export function BallLog({ s, events, people, onChange, onClose }: { s: MatchStat
   )
 }
 
+/** Moves a ball to the batter at the other end, and shows what that does to both scores before anything is saved. */
+function WrongBatter({ s, events, index, people, onSave, onClose }: { s: MatchState; events: MatchEvent[]; index: number; people: People; onSave: (e: MatchEvent[]) => void; onClose: () => void }) {
+  const inn = currentInnings(replay(s.setup, events.slice(0, index)))
+  const [a, b] = [inn?.striker, inn?.nonStriker]
+  if (!inn || !a || !b) return <Sheet title="Wrong batter" onClose={onClose}><p>There was only one batter in for this ball.</p></Sheet>
+  const ball = events[index] as BallInput
+  const score = (st: MatchState, p: PlayerId) => { const x = st.innings[inn.index]?.batters.find((q) => q.id === p); return x ? `${x.runs} (${x.balls})` : '0 (0)' }
+  const option = (scope: 'one' | 'rest', title: string, text: string) => {
+    const next = changeStriker(s.setup, events, index, scope, uuid)
+    const after = replay(s.setup, next)
+    const broken = after.issues.length - s.issues.length
+    return (
+      <div className="cut border border-line bg-black p-4">
+        <h3 className="font-bold text-gold">{title}</h3><p className="mb-3 text-sm text-dim">{text}</p>
+        <ul className="num mb-3 space-y-1">{[a, b].map((p) => <li key={p} className="flex justify-between gap-3"><b className="min-w-0 truncate">{people.name(p)}</b><span className="shrink-0">{score(s, p)} <span className="text-dim">→</span> <b className="text-bright">{score(after, p)}</b></span></li>)}</ul>
+        {broken > 0 && <p className="mb-3 text-sm font-semibold text-amber">{broken} later step{broken > 1 ? 's' : ''} will need fixing after this.</p>}
+        <Button className="w-full" aria-label={`${title}: change to ${people.name(b)}`} onClick={() => onSave(next)}>Give to {people.name(b)}</Button>
+      </div>
+    )
+  }
+  return (
+    <Sheet title="Wrong batter" onClose={onClose}>
+      <p className="mb-4">This ball is on <b>{people.name(a)}</b>. It should be <b>{people.name(b)}</b>.</p>
+      <div className="space-y-3">
+        {!ball.wicket && option('one', 'Only this ball', 'The balls after it stay as they are.')}
+        {option('rest', ball.wicket ? 'This wicket and what follows' : 'This ball and all after it', `From here on, ${people.name(a)} and ${people.name(b)} trade places. Choose this if the strike was the wrong way round for a while. If it was put right later, tap that ball and do the same again.`)}
+      </div>
+    </Sheet>
+  )
+}
+
 const EXTRAS: [Extra, string][] = [['none', 'Normal'], ['wide', 'Wide'], ['noball', 'No ball'], ['bye', 'Bye'], ['legbye', 'Leg bye']]
 
-function BallEditor({ s, ball, people, effect, onSave, onDelete, onClose }: {
-  s: MatchState; ball: BallInput | null; people: People; effect: (b: EventBody) => number; onSave: (b: EventBody) => void; onDelete?: () => void; onClose: () => void
+function BallEditor({ s, ball, people, effect, onSave, onDelete, onWrongBatter, onClose }: {
+  s: MatchState; ball: BallInput | null; people: People; effect: (b: EventBody) => number; onSave: (b: EventBody) => void; onDelete?: () => void; onWrongBatter?: () => void; onClose: () => void
 }) {
   const inn = currentInnings(s)
   const crease = [inn?.striker, inn?.nonStriker].filter((x): x is string => !!x)
@@ -123,6 +175,8 @@ function BallEditor({ s, ball, people, effect, onSave, onDelete, onClose }: {
   return (
     <Sheet title={ball ? 'Change ball' : 'Missing ball'} onClose={onClose}>
       <div className="space-y-4">
+        {onWrongBatter && inn.striker && <div className="cut flex items-center justify-between gap-3 border border-line bg-black py-1 pl-3 pr-1"><span className="min-w-0 truncate"><span className="text-sm text-dim">Faced by</span> <b>{people.name(inn.striker)}</b></span>
+          {inn.nonStriker && <Button tone="dark" className="shrink-0 px-3 text-sm" onClick={onWrongBatter}>Wrong batter</Button>}</div>}
         <div className="grid grid-cols-3 gap-2">{EXTRAS.map(([v, t]) => <button key={v} type="button" aria-pressed={b.extra === v} className={chip(b.extra === v)} onClick={() => patch({ extra: v })}>{t}</button>)}</div>
         {b.extra === 'noball' && <Tabs label="Runs came from" value={b.noBallRunsAs === 'bat' || !b.noBallRunsAs ? 'bat' : 'bye'} onChange={(v) => patch({ noBallRunsAs: v })} options={[['bat', 'Off the bat'], ['bye', 'Byes']]} />}
         {(!wk || runOut) && <fieldset><legend className="mb-2 font-bold">{runOut ? 'Completed runs' : b.extra === 'wide' || b.extra === 'noball' ? 'Runs on top' : 'Runs'}</legend>
@@ -132,7 +186,7 @@ function BallEditor({ s, ball, people, effect, onSave, onDelete, onClose }: {
         <label className="block"><span className="mb-1 block font-bold">Wicket</span>
           <select className="field" value={wk?.kind ?? ''} onChange={(e) => {
             const kind = e.target.value as Dismissal | ''
-            patch(kind ? { runs: 0, boundary: false, wicket: { kind, out: inn.striker ?? crease[0]!, fielders: kind === 'caught' || kind === 'stumped' || kind === 'run_out' ? [field[0] ?? SUBSTITUTE] : [] } } : { wicket: undefined })
+            patch(kind ? { runs: 0, boundary: false, wicket: { kind, out: inn.striker ?? crease[0]!, fielders: kind === 'caught' || kind === 'stumped' || kind === 'run_out' ? [field.find((p) => p !== inn.bowler) ?? SUBSTITUTE] : [] } } : { wicket: undefined })
           }}>
             <option value="">No wicket</option>
             {(wk && bad ? [wk.kind, ...kinds] : kinds).map((k) => <option key={k} value={k}>{DISMISSAL_NAMES[k]}</option>)}
@@ -140,7 +194,7 @@ function BallEditor({ s, ball, people, effect, onSave, onDelete, onClose }: {
         {wk && (runOut || wk.kind === 'obstructing') && <label className="block"><span className="mb-1 block font-bold">Who is out</span>
           <select className="field" value={wk.out} onChange={(e) => patch({ wicket: { ...wk, out: e.target.value } })}>{crease.map((p) => <option key={p} value={p}>{people.name(p)}</option>)}</select></label>}
         {wk && ['caught', 'stumped', 'run_out'].includes(wk.kind) && <label className="block"><span className="mb-1 block font-bold">Fielder</span>
-          <select className="field" value={wk.fielders?.[0] ?? ''} onChange={(e) => patch({ wicket: { ...wk, fielders: [e.target.value] } })}>{[...field, SUBSTITUTE].map((p) => <option key={p} value={p}>{people.name(p)}</option>)}</select></label>}
+          <select className="field" value={wk.fielders?.[0] ?? ''} onChange={(e) => patch({ wicket: { ...wk, fielders: [e.target.value] } })}>{[...field.filter((p) => wk.kind !== 'stumped' || p !== inn.bowler), SUBSTITUTE].map((p) => <option key={p} value={p}>{people.name(p)}{p === inn.bowler && wk.kind === 'caught' ? ' (bowler, caught & bowled)' : ''}</option>)}</select></label>}
         {runOut && <Tabs label="Who faces next" value={wk.nextToFace ?? 'new'} onChange={(nextToFace) => patch({ wicket: { ...wk, nextToFace } })} options={[['new', 'New batter faces'], ['survivor', 'Other batter faces']]} />}
         {bad && <p role="alert" className="font-semibold text-wicket">{DISMISSAL_NAMES[wk.kind]} is not allowed on this ball.</p>}
         {!bad && count > 0 && <p role="alert" className="font-semibold text-amber">After this change, {count} later step{count > 1 ? 's' : ''} will need fixing. You will be shown which.</p>}

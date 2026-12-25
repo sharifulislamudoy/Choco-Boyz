@@ -6,6 +6,7 @@ import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
 import { HTTPException } from 'hono/http-exception'
 import type { z } from 'zod'
 import { checkPasscode, createSession, fingerprint, SESSION_SECONDS, validSession } from './auth.js'
+import type { LiveConfig } from './config.js'
 import { addPages } from './pages.js'
 import { type CloudinaryConfig, readImage, removePhoto, uploadPhoto } from './photos.js'
 import * as t from './schema.js'
@@ -26,6 +27,7 @@ export interface AppConfig {
   site?: string
   upload?: typeof uploadPhoto
   remove?: typeof removePhoto
+  live?: LiveConfig | null
 }
 
 const COOKIE = 'cb_session'
@@ -74,6 +76,18 @@ export function createApp(cfg: AppConfig) {
     return (row?.count ?? 0) > max
   }
 
+  /** Tells every open phone at once. The database is already right, so a live server that is down only means a delay. */
+  async function broadcast(message: object) {
+    if (!cfg.live) return
+    try {
+      const res = await fetch(cfg.live.publish, {
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${cfg.live.secret}` },
+        body: JSON.stringify(message), signal: AbortSignal.timeout(2000),
+      })
+      if (!res.ok) console.error('Live server refused the update:', res.status)
+    } catch (e) { console.error('Live server not reached:', (e as Error).message) }
+  }
+
   async function withEvents(rows: (typeof t.matches.$inferSelect)[], q: Db | Tx = db) {
     if (!rows.length) return []
     const events = await q.select().from(t.matchEvents).where(inArray(t.matchEvents.matchId, rows.map((r) => r.id))).orderBy(asc(t.matchEvents.seq))
@@ -83,7 +97,7 @@ export function createApp(cfg: AppConfig) {
       list.push({ ...(e.body as object), id: e.id })
       by.set(e.matchId, list)
     }
-    return rows.map(({ updatedAt: _u, ...m }) => ({ ...m, events: by.get(m.id) ?? [] }))
+    return rows.map(({ updatedAt, ...m }) => ({ ...m, rev: updatedAt.getTime(), events: by.get(m.id) ?? [] }))
   }
 
   app.use('*', bodyLimit({ maxSize: 3_500_000 }))
@@ -104,7 +118,7 @@ export function createApp(cfg: AppConfig) {
   })
   app.notFound((c) => c.json({ error: 'not_found' }, 404))
 
-  app.get('/health', (c) => c.json({ database: ready, photos: ready && !!cfg.cloudinary, loggedIn: loggedIn(c) }))
+  app.get('/health', (c) => c.json({ database: ready, photos: ready && !!cfg.cloudinary, loggedIn: loggedIn(c), live: cfg.live?.socket ?? null }))
 
   app.post('/login', needDb, async (c) => {
     if (await limited(c, 'login', 10, 900)) return c.json({ error: 'slow_down' }, 429)
@@ -156,6 +170,7 @@ export function createApp(cfg: AppConfig) {
       if (used!.n > 0) Object.assign(p, { deleted: false, archived: true })
     }
     await db.insert(t.players).values(p).onConflictDoUpdate({ target: t.players.id, set: { ...p, updatedAt: now } })
+    await broadcast({ type: 'changed' })
     return c.json({ ok: true })
   })
 
@@ -175,7 +190,8 @@ export function createApp(cfg: AppConfig) {
   app.put('/matches/:id', needDb, needLogin, async (c) => {
     const id = param(c)
     const m = await parse(c, v.matchSchema)
-    return db.transaction(async (tx) => {
+    let sent: object | null = null
+    const res = await db.transaction(async (tx) => {
       const values = { id, createdAt: m.createdAt, status: m.status, setup: m.setup, owner: m.deviceId }
       await tx.insert(t.matches).values(values).onConflictDoNothing()
       const [row] = await tx.select().from(t.matches).where(eq(t.matches.id, id)).for('update')
@@ -190,9 +206,13 @@ export function createApp(cfg: AppConfig) {
       await tx.delete(t.matchEvents).where(and(eq(t.matchEvents.matchId, id), gte(t.matchEvents.seq, m.from)))
       if (m.events.length) await tx.insert(t.matchEvents).values(m.events.map(({ id: eventId, ...body }, i) => ({ matchId: id, seq: m.from + i, id: eventId, body })))
       await tx.insert(t.matchPlayers).values(m.setup.teams.flatMap((team, i) => [...new Set(team.players)].map((playerId) => ({ matchId: id, playerId, team: i })))).onConflictDoNothing()
-      await tx.update(t.matches).set({ status: m.status, setup: m.setup, updatedAt: now }).where(eq(t.matches.id, id))
-      return c.json({ owner: m.deviceId })
+      const [saved] = await tx.update(t.matches).set({ status: m.status, setup: m.setup, updatedAt: now }).where(eq(t.matches.id, id)).returning({ at: t.matches.updatedAt })
+      const rev = saved!.at.getTime()
+      sent = { type: 'match', match: { id, createdAt: row!.createdAt, status: m.status, setup: m.setup, owner: m.deviceId, rev }, from: m.from, previousId: m.previousId, events: m.events }
+      return c.json({ owner: m.deviceId, rev })
     })
+    if (sent) await broadcast(sent)
+    return res
   })
 
   app.post('/matches/:id/lock', needDb, needLogin, async (c) => {
@@ -200,7 +220,10 @@ export function createApp(cfg: AppConfig) {
     const { deviceId } = await parse(c, v.lockSchema)
     const [row] = await db.update(t.matches).set({ owner: deviceId, updatedAt: now }).where(and(eq(t.matches.id, id), eq(t.matches.deleted, false))).returning()
     if (!row) return c.json({ error: 'not_found' }, 404)
-    return c.json({ match: (await withEvents([row]))[0] })
+    const match = (await withEvents([row]))[0]!
+    const { events, deleted: _d, ...rest } = match
+    await broadcast({ type: 'match', match: rest, from: events.length, previousId: (events.at(-1) as { id: string } | undefined)?.id ?? null, events: [] })
+    return c.json({ match })
   })
 
   app.delete('/matches/:id', needDb, needLogin, async (c) => {
@@ -216,6 +239,7 @@ export function createApp(cfg: AppConfig) {
       return mine
     })
     if (!photos) return c.json({ error: 'not_found' }, 404)
+    await broadcast({ type: 'deleted', id })
     const results = await Promise.allSettled(photos.map(async (p) => {
       if (cfg.cloudinary) await (cfg.remove ?? removePhoto)(cfg.cloudinary, p.photo)
       // The link to the match goes last: until then a repeated request finds the picture again.
@@ -242,6 +266,7 @@ export function createApp(cfg: AppConfig) {
       if (!match) m.matchId = null
     }
     await db.insert(t.moments).values(m).onConflictDoUpdate({ target: t.moments.id, set: { ...m, updatedAt: now }, setWhere: eq(t.moments.deleted, false) })
+    await broadcast({ type: 'changed' })
     return c.json({ ok: true })
   })
 

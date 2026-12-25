@@ -27,33 +27,33 @@ const POSES = {
   follow: { x: 514, y: 0, w: 226, h: 486, foot: [558, 463] },
 } as const
 type Pose = keyof typeof POSES
-const METRE = 400 / 1.8
+export const METRE = 400 / 1.8
 /** Middle of the blade at the hit, and the ball in the bowler's raised hand, seen from the foot. */
-const MEET: P = [360 - 377, 330 - 460]
+export const MEET: P = [360 - 377, 330 - 460]
 const HAND: P = [576 - 594, 16 - 484]
 
-const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
-const lerp = (a: number, b: number, k: number) => a + (b - a) * k
-const mix = (a: P, b: P, k: number): P => [lerp(a[0], b[0], k), lerp(a[1], b[1], k)]
-const seg = (t: number, a: number, b: number) => clamp((t - a) / (b - a))
-const smooth = (k: number) => k * k * (3 - 2 * k)
-const outCubic = (k: number) => 1 - (1 - k) ** 3
+export const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v))
+export const lerp = (a: number, b: number, k: number) => a + (b - a) * k
+export const mix = (a: P, b: P, k: number): P => [lerp(a[0], b[0], k), lerp(a[1], b[1], k)]
+export const seg = (t: number, a: number, b: number) => clamp((t - a) / (b - a))
+export const smooth = (k: number) => k * k * (3 - 2 * k)
+export const outCubic = (k: number) => 1 - (1 - k) ** 3
 
 export type Art = Record<Pose | 'stadium', CanvasImageSource>
 
-export async function loadArt(): Promise<Art> {
-  const names = [...(Object.keys(POSES) as Pose[]), 'stadium'] as const
+export async function loadPictures<N extends string>(names: readonly N[]): Promise<Record<N, HTMLImageElement>> {
   const list = await Promise.all(names.map(async (n) => {
     const im = new Image()
     im.src = `/film/${n}.webp`
     await im.decode()
     return [n, im] as const
   }))
-  return Object.fromEntries(list) as Art
+  return Object.fromEntries(list) as Record<N, HTMLImageElement>
 }
+export const loadArt = (): Promise<Art> => loadPictures([...(Object.keys(POSES) as Pose[]), 'stadium'])
 
 interface Place { x: number; y: number; u: number; turn?: number; alpha?: number; squash?: number }
-function figure(c: Ctx, art: Art, name: Pose, { x, y, u, turn = 0, alpha = 1, squash = 1 }: Place) {
+export function figure<N extends Pose>(c: Ctx, art: Record<N, CanvasImageSource>, name: N, { x, y, u, turn = 0, alpha = 1, squash = 1 }: Place) {
   if (alpha <= 0.01) return
   const p = POSES[name]
   c.save()
@@ -65,7 +65,7 @@ function figure(c: Ctx, art: Art, name: Pose, { x, y, u, turn = 0, alpha = 1, sq
   c.restore()
 }
 
-function ball(c: Ctx, x: number, y: number, r: number, spin: number) {
+export function ball(c: Ctx, x: number, y: number, r: number, spin: number) {
   if (r < 0.3) return
   c.save()
   c.translate(x, y)
@@ -93,13 +93,13 @@ function ball(c: Ctx, x: number, y: number, r: number, spin: number) {
 }
 
 /** The painting, placed so that its grass line sits on `horizon`. */
-function stadium(c: Ctx, art: Art, w: number, h: number, horizon: number, zoom: number, shift = 0) {
+export function stadium(c: Ctx, art: Pick<Art, 'stadium'>, w: number, h: number, horizon: number, zoom: number, shift = 0) {
   const line = 0.475
   const s = Math.max(w / 1350, horizon / (900 * line), (h - horizon) / (900 * (1 - line))) * zoom * 1.03
   c.drawImage(art.stadium, w / 2 - 675 * s + shift, horizon - 900 * line * s, 1350 * s, 900 * s)
 }
 
-function speed(c: Ctx, w: number, h: number, cx: number, cy: number, t: number, power: number) {
+export function speed(c: Ctx, w: number, h: number, cx: number, cy: number, t: number, power: number) {
   if (power <= 0.02) return
   const far = Math.hypot(w, h), step = Math.floor(t * 24)
   c.save()
@@ -116,18 +116,18 @@ function speed(c: Ctx, w: number, h: number, cx: number, cy: number, t: number, 
   }
   c.restore()
 }
-function vignette(c: Ctx, w: number, h: number, cx: number, cy: number) {
+export function vignette(c: Ctx, w: number, h: number, cx: number, cy: number) {
   const g = c.createRadialGradient(cx, cy, Math.min(w, h) * 0.4, cx, cy, Math.hypot(w, h) * 0.65)
   g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.6)')
   c.fillStyle = g; c.fillRect(0, 0, w, h)
 }
-function shadow(c: Ctx, x: number, y: number, r: number, a = 0.55) {
+export function shadow(c: Ctx, x: number, y: number, r: number, a = 0.55) {
   if (r <= 0) return
   c.save(); c.translate(x, y); c.scale(1, 0.17)
   const g = c.createRadialGradient(0, 0, 0, 0, 0, r); g.addColorStop(0, `rgba(0,0,0,${a})`); g.addColorStop(0.6, `rgba(0,0,0,${a * 0.6})`); g.addColorStop(1, 'rgba(0,0,0,0)')
   c.fillStyle = g; c.fillRect(-r, -r, r * 2, r * 2); c.restore()
 }
-function soil(c: Ctx, horizon: number, h: number) {
+export function soil(c: Ctx, horizon: number, h: number) {
   const g = c.createLinearGradient(0, horizon, 0, h)
   g.addColorStop(0, '#b99a63'); g.addColorStop(0.35, '#a98650'); g.addColorStop(1, '#6d5130')
   return g
@@ -180,7 +180,7 @@ function shotBowler(c: Ctx, art: Art, w: number, h: number, t: number) {
   }
 }
 
-function dust(c: Ctx, x: number, y: number, r: number, k: number) {
+export function dust(c: Ctx, x: number, y: number, r: number, k: number) {
   if (k <= 0 || k >= 1) return
   for (let i = 0; i < 16; i++) {
     const a = (i / 16) * Math.PI * 2, d = outCubic(k) * r * (0.35 + noise(i) * 0.65), s = r * (0.14 + noise(i + 8) * 0.2) * (0.6 + k)

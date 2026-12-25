@@ -34,8 +34,10 @@ export interface Match {
   synced: string[]
   /** Device holding the scoring lock. */
   owner: string | null
-  /** The server's version, when another device scored on while this one had unsent balls. */
-  conflict?: RemoteMatch | null
+  /** When the server last changed it. An answer older than this is ignored. */
+  rev?: number
+  /** This phone's own version, set aside because another phone took over while it still had unsent balls. */
+  aside?: RemoteMatch | null
 }
 export interface RemoteMatch {
   id: string
@@ -45,6 +47,7 @@ export interface RemoteMatch {
   events: MatchEvent[]
   deleted: boolean
   owner: string | null
+  rev?: number
 }
 export interface Moment {
   id: string
@@ -120,7 +123,7 @@ export async function wipeMatch(id: string, dirty: 0 | 1) {
       return
     }
     await db.moments.bulkPut(photos.map((m) => ({ ...m, photo: '', caption: '', likes: 0, matchId: null, deleted: true, dirty: 0 as const, updatedAt: now })))
-    await db.matches.put({ id, createdAt: match?.createdAt ?? now, updatedAt: now, status: 'finished', setup: {} as MatchSetup, events: [], deleted: true, dirty, synced: [], owner: null, conflict: null })
+    await db.matches.put({ id, createdAt: match?.createdAt ?? now, updatedAt: now, status: 'finished', setup: {} as MatchSetup, events: [], deleted: true, dirty, synced: [], owner: null })
   })
 }
 

@@ -6,7 +6,7 @@ import { stateOf } from '../lib/data'
 import type { Match } from '../lib/db'
 import { platform, useInstall } from '../lib/install'
 import { toast, useSession, useToasts } from '../lib/session'
-import { api, ApiError, queueSync, resolveConflict } from '../lib/sync'
+import { api, ApiError, queueSync, resolveAside } from '../lib/sync'
 import { Button, cx, Sheet } from './ui'
 
 export function Toaster() {
@@ -147,9 +147,18 @@ export function Page({ title, back = '/', children, right }: { title: string; ba
   )
 }
 
-export function ConflictSheet({ match, onClose }: { match: Match; onClose: () => void }) {
+export function AsideNotice({ match }: { match: Match }) {
+  const [open, setOpen] = useState(false)
+  if (!match.aside) return null
+  return <>
+    <button type="button" onClick={() => setOpen(true)} className="cut mb-4 min-h-12 w-full border border-amber bg-pit px-4 py-2 text-left text-sm"><b className="block text-amber">Another phone took over</b>This phone had balls that were never sent. Tap to compare.</button>
+    {open && <ConflictSheet match={match} onClose={() => setOpen(false)} />}
+  </>
+}
+
+function ConflictSheet({ match, onClose }: { match: Match; onClose: () => void }) {
   const [busy, setBusy] = useState(false)
-  if (!match.conflict) return null
+  if (!match.aside) return null
   const describe = (m: Parameters<typeof stateOf>[0]) => {
     const s = stateOf(m)
     return s.innings.map((i) => `${m.setup.teams[i.batting].name} ${i.runs}/${i.wickets} (${Math.floor(i.legalBalls / m.setup.rules.ballsPerOver)}.${i.legalBalls % m.setup.rules.ballsPerOver})`)
@@ -157,7 +166,7 @@ export function ConflictSheet({ match, onClose }: { match: Match; onClose: () =>
   const choose = async (keep: 'mine' | 'theirs') => {
     setBusy(true)
     try {
-      await resolveConflict(match.id, keep)
+      await resolveAside(match.id, keep)
       toast('Done. The other version is kept in Settings.', 'good')
       onClose()
     } catch { toast('Connect to the internet and try again', 'bad') } finally { setBusy(false) }
@@ -172,10 +181,10 @@ export function ConflictSheet({ match, onClose }: { match: Match; onClose: () =>
   )
   return (
     <Sheet title="Two versions" onClose={onClose}>
-      <p className="mb-4 text-cream">Another device scored this match while yours had unsent balls. Choose which version is right. The other one is saved, not deleted.</p>
+      <p className="mb-4 text-cream">Another phone took over while this one still had unsent balls. Everyone sees the live version. The other one is saved, not deleted.</p>
       <div className="grid gap-3 sm:grid-cols-2">
-        {card('This device', describe(match), match.events.length, 'mine')}
-        {card('Other device', describe({ ...match.conflict, id: `${match.id}-remote` }), match.conflict.events.length, 'theirs')}
+        {card('Live version', describe(match), match.events.length, 'theirs')}
+        {card('This phone', describe({ ...match.aside, id: `${match.id}-aside` }), match.aside.events.length, 'mine')}
       </div>
     </Sheet>
   )

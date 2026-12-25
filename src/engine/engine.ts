@@ -227,7 +227,9 @@ function applyBall(s: MatchState, inn: Innings, input: BallInput, eventId: strin
   must(Number.isInteger(ball.runs) && ball.runs >= 0 && ball.runs <= 12, 'Runs are not valid')
   const strikerId = inn.striker!
   const bowlerId = inn.bowler!
-  const wk = ball.wicket
+  let wk = ball.wicket
+  // Caught by the bowler is "caught & bowled", however it was entered and whoever turns out to have bowled it.
+  if (wk?.kind === 'caught' && wk.fielders?.[0] === bowlerId) wk = { ...wk, kind: 'caught_bowled', fielders: [] }
   if (wk) {
     must(allowedDismissals(ball.extra, inn.freeHit, rules).includes(wk.kind),
       `${DISMISSAL_NAMES[wk.kind]} is not allowed on this ball`)
@@ -519,6 +521,51 @@ export const removeEvent = (events: readonly MatchEvent[], eventId: string) => e
 export function insertBefore(events: readonly MatchEvent[], eventId: string, ev: MatchEvent): MatchEvent[] {
   const i = events.findIndex((e) => e.id === eventId)
   return i < 0 ? [...events, ev] : [...events.slice(0, i), ev, ...events.slice(i)]
+}
+
+/**
+ * Exchanges two batters from one step to the end of that innings: every ball they faced and every wicket they lost
+ * changes hands. Changed steps get new IDs, so that other phones notice the change.
+ */
+export function exchangeBatters(events: readonly MatchEvent[], from: number, a: PlayerId, b: PlayerId, newId: () => string): MatchEvent[] {
+  let end = events.findIndex((e, i) => i > from && e.type === 'innings_start')
+  if (end < 0) end = events.length
+  const flip = (p: PlayerId) => (p === a ? b : p === b ? a : p)
+  return events.map((e, i) => {
+    if (i < from || i >= end) return e
+    if (e.type === 'innings_start') {
+      const striker = flip(e.striker), nonStriker = flip(e.nonStriker)
+      return striker === e.striker && nonStriker === e.nonStriker ? e : { ...e, striker, nonStriker, id: newId() }
+    }
+    if (e.type === 'batter' || e.type === 'retire' || e.type === 'timed_out') return flip(e.player) === e.player ? e : { ...e, player: flip(e.player), id: newId() }
+    if (e.type === 'ball' && e.wicket && flip(e.wicket.out) !== e.wicket.out) return { ...e, wicket: { ...e.wicket, out: flip(e.wicket.out) }, id: newId() }
+    return e
+  })
+}
+
+/**
+ * Gives a ball to the batter at the other end. `one` changes that ball alone; `rest` also changes everything after it,
+ * for when the strike was wrong from there on. A ball that took a wicket always changes the rest, because the batter
+ * who stays in is then the other one.
+ */
+export function changeStriker(setup: MatchSetup, events: readonly MatchEvent[], index: number, scope: 'one' | 'rest', newId: () => string): MatchEvent[] {
+  const ball = events[index]
+  const inn = currentInnings(replay(setup, events.slice(0, index)))
+  if (ball?.type !== 'ball' || !inn?.striker || !inn.nonStriker) return [...events]
+  const swap = (): MatchEvent => ({ type: 'swap', id: newId() })
+  const whole = scope === 'rest' || !!ball.wicket
+  const list = whole ? exchangeBatters(events, index, inn.striker, inn.nonStriker, newId) : [...events]
+  if (!whole) {
+    // Back to the original ends, unless this ball ended the innings.
+    const after = currentInnings(replay(setup, events.slice(0, index + 1)))
+    if (after && !after.closed) {
+      if (list[index + 1]?.type === 'swap') list.splice(index + 1, 1)
+      else list.splice(index + 1, 0, swap())
+    }
+  }
+  if (list[index - 1]?.type === 'swap') list.splice(index - 1, 1)
+  else list.splice(index, 0, swap())
+  return list
 }
 
 export const totalExtras = (inn: Innings) =>

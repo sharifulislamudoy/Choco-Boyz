@@ -1,0 +1,99 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { BallRecord, Dismissal, MatchState } from '../engine'
+import { commentary } from '../lib/commentary'
+import type { Match } from '../lib/db'
+import { type Clip, drawLive, HIT, lengthOf, type LiveArt, loadLiveArt, type How } from './film'
+
+const HOW: Partial<Record<Dismissal, How>> = { bowled: 'bowled', caught: 'caught', caught_bowled: 'returned', lbw: 'struck', stumped: 'stumped', run_out: 'run_out', hit_wicket: 'other' }
+
+export function clipOf(s: MatchState, match: Match, b: BallRecord): Clip {
+  if (b.wicket) {
+    const card = s.innings.flatMap((i) => (i.overs.some((o) => o.balls.includes(b)) ? i.batters : [])).find((x) => x.id === b.wicket!.out)
+    return { kind: 'out', how: HOW[b.wicket.kind] ?? 'struck', duck: card?.runs === 0 }
+  }
+  const e = match.events.find((x) => x.id === b.eventId)
+  if (e?.type !== 'ball') return { kind: 'dot' }
+  if (e.boundary && e.extra !== 'wide' && (e.runs === 4 || e.runs === 6)) return { kind: e.runs === 6 ? 'six' : 'four' }
+  if (e.runs > 0) return { kind: 'runs', runs: e.boundary ? 1 : e.runs }
+  return { kind: e.extra === 'wide' ? 'wide' : 'dot' }
+}
+
+const COLOR: Record<BallRecord['tone'], string> = { dot: 'text-cream', run: 'text-cream', four: 'text-four', six: 'text-six', wicket: 'text-wicket', extra: 'text-amber' }
+let pictures: Promise<LiveArt> | null = null
+
+/** What just happened, played as a short film for everybody who follows the match. */
+export function LiveStage({ match, s, name, className = '' }: { match: Match; s: MatchState; name: (id: string) => string; className?: string }) {
+  const live = match.status === 'live'
+  const balls = useMemo(() => s.innings.flatMap((i) => i.overs.flatMap((o) => o.balls)), [s])
+  const last = balls.at(-1)
+  const known = useRef<Set<string> | null>(null)
+  const [show, setShow] = useState<{ id: string; clip: Clip } | null>(null)
+  const [art, setArt] = useState<LiveArt | null>(null)
+  const canvas = useRef<HTMLCanvasElement>(null)
+  const on = live || !!show
+
+  useEffect(() => {
+    // Only a ball that was never seen before is played: not the ones from before opening the page, and no undone ones.
+    const first = !known.current
+    const fresh = !first && last && !known.current!.has(last.eventId)
+    known.current ??= new Set()
+    for (const b of balls) known.current.add(b.eventId)
+    if (fresh) setShow({ id: last.eventId, clip: clipOf(s, match, last) })
+  }, [balls, last, match, s])
+
+  useEffect(() => {
+    if (!on) return
+    let gone = false
+    pictures ??= loadLiveArt()
+    pictures.then((x) => { if (!gone) setArt(x) }, () => { pictures = null })
+    return () => { gone = true }
+  }, [on])
+
+  useEffect(() => {
+    if (!on) return
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+    const el = canvas.current, c = el?.getContext('2d')
+    const length = show ? lengthOf(show.clip) : 0
+    let raf = 0, t = 0, before = 0, w = 0, h = 0
+    if (!el || !c || !art || still) {
+      if (el && c && art) { fit(); drawLive(c, art, w, h, null) }
+      const timer = show && setTimeout(() => setShow(null), 3500)
+      return () => { if (timer) clearTimeout(timer) }
+    }
+    function fit() {
+      const dpr = Math.min(devicePixelRatio || 1, 2)
+      w = el!.clientWidth; h = el!.clientHeight
+      el!.width = Math.round(w * dpr); el!.height = Math.round(h * dpr)
+      c!.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
+    const frame = (now: number) => {
+      if (before) t += Math.min(0.06, (now - before) / 1000)
+      before = now
+      if (!show || t >= length) { drawLive(c, art, w, h, null); if (show) setShow(null); return }
+      drawLive(c, art, w, h, show.clip, t)
+      raf = requestAnimationFrame(frame)
+    }
+    const watch = new ResizeObserver(() => { fit(); if (!show) drawLive(c, art, w, h, null) })
+    fit(); watch.observe(el)
+    raf = requestAnimationFrame(frame)
+    return () => { cancelAnimationFrame(raf); watch.disconnect() }
+  }, [art, show, on])
+
+  const line = useMemo(() => (last ? commentary(s, match.events, name).at(-1)?.overs.flatMap((o) => o.lines).findLast((l) => l.ball) : undefined), [last, s, match.events, name])
+  if (!on) return null
+  const duck = show?.clip.kind === 'out' && show.clip.duck
+  return (
+    <figure data-testid="live-stage" data-clip={show?.clip.kind ?? 'waiting'} className={`cut relative m-0 overflow-hidden border border-line bg-black ${className}`}>
+      <canvas ref={canvas} aria-hidden className="block aspect-[16/10] w-full sm:aspect-[2/1]" />
+      <span className="absolute left-2.5 top-2.5 flex items-center gap-1.5 bg-black/70 px-2 py-0.5 text-xs font-bold text-cream"><span aria-hidden className="size-2 animate-[pulse-op_1.2s_infinite] rounded-full bg-wicket" />Live</span>
+      {show && line?.ball && (
+        <p key={show.id} aria-hidden className="pointer-events-none absolute inset-x-0 top-[9%] text-center">
+          <span className={`title inline-block animate-[call-in_1.45s_both] text-[clamp(3rem,17vw,7rem)] leading-none ${COLOR[line.ball.tone]}`} style={{ animationDelay: `${HIT + 0.2}s`, WebkitTextStroke: '0.05em #000', paintOrder: 'stroke fill', filter: 'drop-shadow(0 3px 0 #000)' }}>{duck ? 'Duck!' : line.call}</span>
+        </p>
+      )}
+      <figcaption className="border-t border-line bg-pit px-3 py-2.5 text-sm font-semibold">
+        {line?.ball ? <span key={line.id} className={show ? 'block animate-[fade-late_.3s_both]' : 'block'} style={show ? { animationDelay: `${HIT + 0.2}s` } : undefined}><span className="num mr-2 text-gold">{line.ball.over}</span>{line.text}, <b className={COLOR[line.ball.tone]}>{line.call}</b>{line.detail && <span className="text-dim"> {line.detail}</span>}</span> : 'Waiting for the first ball'}
+      </figcaption>
+    </figure>
+  )
+}

@@ -101,14 +101,26 @@ export function matchLines(s: MatchState): PlayerLine[] {
   return all
 }
 
-/** The scorer's choice, or the highest points. Level on points: the winning side first, then runs. */
+/** Always from the winning side: the scorer's choice, or the highest points. After a tie, anyone. Level: more runs. */
 function playerOfMatch(s: MatchState, lines: PlayerLine[]): PlayerId | null {
-  if (s.phase !== 'finished') return null
-  if (s.potm) return s.potm
-  if (!s.result || s.result.type === 'no_result') return null
-  const w = s.result.winner
-  const won = (l: PlayerLine) => (w !== null && l.sides.includes(w) ? 1 : 0)
-  return [...lines].sort((a, b) => b.total - a.total || won(b) - won(a) || b.runs - a.runs || a.id.localeCompare(b.id))[0]?.id ?? null
+  if (s.phase !== 'finished' || !s.result || s.result.type === 'no_result') return null
+  const able = potmCandidates(s, lines)
+  // A choice made before this rule existed, or before a correction changed the winner, no longer counts.
+  if (able.some((l) => l.id === s.potm)) return s.potm
+  return able.sort((a, b) => b.total - a.total || b.runs - a.runs || a.id.localeCompare(b.id))[0]?.id ?? null
+}
+
+export function potmCandidates(s: MatchState, lines: PlayerLine[]): PlayerLine[] {
+  const w = s.result?.winner ?? null
+  return lines.filter((l) => w === null || l.sides.includes(w))
+}
+
+/** From either team. Batting: most runs, then fewer balls. Bowling: most wickets, then fewer runs, then more balls. */
+export function bestPlayers(lines: PlayerLine[]): { batter: PlayerLine | null; bowler: PlayerLine | null } {
+  return {
+    batter: lines.filter((l) => l.runs > 0).sort((a, b) => b.runs - a.runs || a.balls - b.balls || a.id.localeCompare(b.id))[0] ?? null,
+    bowler: lines.filter((l) => l.wickets > 0).sort((a, b) => b.wickets - a.wickets || a.conceded - b.conceded || b.ballsBowled - a.ballsBowled || a.id.localeCompare(b.id))[0] ?? null,
+  }
 }
 
 export interface Career {
