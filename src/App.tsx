@@ -1,15 +1,19 @@
 import { LazyMotion, MotionConfig } from 'framer-motion'
 import { Component, lazy, type ReactNode, Suspense, useEffect } from 'react'
-import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router'
+import { BrowserRouter, Link, Navigate, Route, Routes, useLocation } from 'react-router'
 import { InstallHelp, LoginSheet, Toaster, UpdateToast } from './components/shell'
+import { TabPages, WithTabs } from './components/tabs'
 import { buttonClass } from './components/ui'
 import { Intro } from './intro/Intro'
 import { Landing } from './landing/Landing'
+import { Matches } from './landing/Matches'
+import { Moments } from './landing/Moments'
+import { Rankings } from './landing/Rankings'
+import { Squad } from './landing/Squad'
 
 const Setup = lazy(() => import('./setup/Setup'))
 const Score = lazy(() => import('./score/Score'))
 const MatchPage = lazy(() => import('./pages/MatchPage'))
-const History = lazy(() => import('./pages/History'))
 const PlayerPage = lazy(() => import('./pages/PlayerPage'))
 const Settings = lazy(() => import('./pages/Settings'))
 const motionFeatures = () => import('./lib/motion').then((m) => m.default)
@@ -59,13 +63,21 @@ export function App() {
             <Scroll />
             <Suspense fallback={<div className="grid min-h-dvh place-items-center" role="status"><img src="/brand/cb.webp" alt="Loading" width={96} height={96} className="animate-[pulse-op_1.2s_infinite]" /></div>}>
               <Routes>
-                <Route path="/" element={<Landing />} />
+                <Route element={<TabPages />}>
+                  <Route path="/" element={<Landing />} />
+                  <Route path="/matches" element={<Matches />} />
+                  <Route path="/rankings" element={<Rankings />} />
+                  <Route path="/moments" element={<Moments />} />
+                  <Route path="/players" element={<Squad />} />
+                </Route>
+                <Route element={<WithTabs />}>
+                  <Route path="/match/:id" element={<MatchPage />} />
+                  <Route path="/players/:id" element={<PlayerPage />} />
+                  <Route path="/settings" element={<Settings />} />
+                </Route>
+                <Route path="/history" element={<Navigate to="/matches" replace />} />
                 <Route path="/start" element={<Setup />} />
                 <Route path="/score/:id" element={<Score />} />
-                <Route path="/match/:id" element={<MatchPage />} />
-                <Route path="/history" element={<History />} />
-                <Route path="/players/:id" element={<PlayerPage />} />
-                <Route path="/settings" element={<Settings />} />
                 <Route path="*" element={<Message title="Wide ball" text="This page does not exist."><Link to="/" className={buttonClass()}>Go home</Link></Message>} />
               </Routes>
             </Suspense>

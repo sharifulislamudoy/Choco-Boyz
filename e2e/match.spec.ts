@@ -96,8 +96,12 @@ test('a full two-over match, offline from the first ball, with a refresh mid-ove
 
   // Still offline: it feeds history and rankings.
   await page.goto('/')
-  await expect(page.locator('#matches').getByText('Warriors won by 2 wickets')).toBeVisible()
-  await expect(page.locator('#rankings').getByText('Dipu')).toBeVisible()
+  const tabs = page.getByRole('navigation', { name: 'Main' })
+  await tabs.getByRole('link', { name: 'Matches' }).click()
+  await expect(page.getByText('Warriors won by 2 wickets')).toBeVisible()
+  await tabs.getByRole('link', { name: 'Rankings' }).click()
+  await expect(page).toHaveURL(/\/rankings$/)
+  await expect(page.getByText('Dipu')).toBeVisible()
   expect(errors).toEqual([])
 })
 
@@ -184,29 +188,38 @@ test('every page fits at phone, tablet and laptop widths', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Remove demo data' })).toBeVisible()
   for (const width of [360, 768, 1440]) {
     await page.setViewportSize({ width, height: width === 360 ? 740 : 900 })
-    for (const path of ['/', '/history', '/settings', '/start']) {
+    for (const path of ['/', '/matches', '/rankings', '/moments', '/players', '/settings', '/start']) {
       await page.goto(path)
       await page.waitForTimeout(300)
       await noOverflow(page)
+      if (path === '/start') continue
+      // At the bottom up to tablets, at the top from laptops on.
+      const nav = page.getByRole('navigation', { name: 'Main' })
+      if (width === 1440 && path === '/settings') { await expect(nav).toHaveCount(0); continue }
+      await expect(nav.getByRole('link')).toHaveText(['Home', 'Matches', 'Rankings', 'Moments', 'Players'])
+      const y = (await nav.boundingBox())!.y
+      if (width === 1440) expect(y).toBeLessThan(20)
+      else expect(y).toBeGreaterThan(600)
     }
-    await page.goto('/history')
+    await page.goto('/history') // the old address
+    await expect(page).toHaveURL(/\/matches$/)
     await page.locator('a[href^="/match/"]').first().click()
     await expect(page.getByText('Runs per over')).toBeVisible()
     await noOverflow(page)
-    await page.goto('/')
+    await page.goto('/players')
     await page.locator('#squad a[href^="/players/"]').first().click()
     await expect(page.getByRole('heading', { name: 'Bowling' })).toBeVisible()
     await noOverflow(page)
   }
-  await page.goto('/')
-  const like = page.locator('#moments').getByRole('button', { name: /like/i }).first()
+  await page.goto('/moments')
+  const like = page.locator('main').getByRole('button', { name: /like/i }).first()
   await like.click()
   await like.click()
   await expect(like).toHaveAttribute('aria-label', 'Liked, 1 like')
   await page.goto('/settings')
   await page.getByRole('button', { name: 'Remove demo data' }).click()
   await expect(page.getByRole('button', { name: 'Load demo data' })).toBeVisible()
-  await page.goto('/')
+  await page.goto('/players')
   await expect(page.getByText('Empty dressing room')).toBeVisible()
 })
 
@@ -252,7 +265,7 @@ test('a photo can be fitted by hand, and the player edited later', async ({ page
   await page.getByRole('button', { name: 'Save player' }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
-  await page.goto('/')
+  await page.goto('/players')
   await page.locator('#squad a[href^="/players/"]').first().click()
   await page.getByRole('button', { name: 'Edit player' }).click()
   await page.getByRole('textbox', { name: 'Jersey' }).fill('10')
@@ -283,9 +296,9 @@ test('a photo can be fitted by hand, and the player edited later', async ({ page
 test('players come in from an Excel file, and a second upload only changes what differs', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await noServer(page)
-  await page.goto('/')
+  await page.goto('/players')
   const upload = async (rows: (string | number)[][]) => {
-    await page.locator('#squad').getByRole('button', { name: 'New Player' }).click()
+    await page.locator('main').getByRole('button', { name: 'New Player' }).click()
     await page.getByLabel('Import Excel').setInputFiles({ name: 'players.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: xlsx(rows) })
     await expect(page.getByRole('heading', { name: 'Players from Excel' })).toBeVisible()
   }
@@ -314,8 +327,8 @@ test('players come in from an Excel file, and a second upload only changes what 
 test('the Excel preview stays open and corrects itself when the squad arrives late', async ({ page, context }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await noServer(page)
-  await page.goto('/')
-  await page.locator('#squad').getByRole('button', { name: 'New Player' }).click()
+  await page.goto('/players')
+  await page.locator('main').getByRole('button', { name: 'New Player' }).click()
   await page.getByLabel('Import Excel').setInputFiles({ name: 'players.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: xlsx([['Name', 'Jersey'], ['Babu', 9], ['Anik', 14]]) })
   await expect(page.getByRole('button', { name: 'Add 2 players' })).toBeVisible()
   const other = await context.newPage()

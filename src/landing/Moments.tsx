@@ -119,7 +119,7 @@ export function Moments() {
   )
   return (
     <>
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><h2 className="title text-5xl md:text-7xl">Match moments</h2>{moments.length > 0 && add('dark')}</div>
+      <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><h1 className="title text-5xl md:text-7xl">Match moments</h1>{moments.length > 0 && add('dark')}</div>
       {noPhotoServer && moments.length > 0 && <p className="mb-4 text-sm text-amber">Photo sharing is not set up yet, so new photos stay on this device.</p>}
       {!loading && !moments.length && <Empty title="No photos yet" action={add('gold')}>The catches, the sixes, the dropped sitters. Put Friday’s photos here.</Empty>}
       <ul className="columns-2 gap-2.5 md:columns-3 lg:columns-4">

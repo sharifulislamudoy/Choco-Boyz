@@ -24,7 +24,7 @@ export default function MatchPage() {
   const nav = useNavigate()
   useLivePoll(useMemo(() => (match ? [match] : []), [match]))
   if (match === undefined) return null
-  if (!match || match.deleted) return <Page title="Scorecard" back="/history"><Empty title="Match not found" action={<Link to="/history" className={buttonClass()}>All matches</Link>}>It may have been deleted.</Empty></Page>
+  if (!match || match.deleted) return <Page title="Scorecard" back="/matches"><Empty title="Match not found" action={<Link to="/matches" className={buttonClass()}>All matches</Link>}>It may have been deleted.</Empty></Page>
   const s = stateOf(match)
   const inn = currentInnings(s)
   const live = match.status === 'live'
@@ -36,7 +36,7 @@ export default function MatchPage() {
     nav(`/score/${id}`, live ? undefined : { state: { edit: true } })
   }
   return (
-    <Page title={live ? 'Live score' : 'Scorecard'} back="/history">
+    <Page title={live ? 'Live score' : 'Scorecard'} back="/matches">
       <div className="mx-auto max-w-3xl">
         <LiveStage key={match.id} match={match} s={s} name={people.name} className="mb-4" />
         <section className="cut mb-4 border border-gold bg-pit p-4 text-center" aria-live={live ? 'polite' : undefined}>
@@ -55,7 +55,7 @@ export default function MatchPage() {
           {!live && <Button tone="dark" onClick={() => void shareScorecard(match, s, people.name)}><Share2 aria-hidden size={18} />Share</Button>}
         </div>
         <MatchDetails s={s} events={match.events} people={people} live={live} />
-        <DeleteMatch match={match} className="mt-6 w-full" onDeleted={() => nav('/history', { replace: true })} />
+        <DeleteMatch match={match} className="mt-6 w-full" onDeleted={() => nav('/matches', { replace: true })} />
       </div>
     </Page>
   )

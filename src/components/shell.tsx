@@ -113,7 +113,7 @@ export function UpdateToast() {
   // Never offered while scoring, so a stray tap cannot reload a live match.
   if (!need || hidden || pathname.startsWith('/score')) return null
   return (
-    <div role="status" className="cut fixed inset-x-4 bottom-4 z-50 mx-auto flex max-w-md items-center gap-2 border border-gold bg-panel p-3 shadow-lg shadow-black">
+    <div role="status" className="cut fixed inset-x-4 bottom-[calc(1rem+var(--tabbar))] z-50 mx-auto flex max-w-md items-center gap-2 border border-gold bg-panel p-3 shadow-lg shadow-black">
       <p className="flex-1 font-semibold">Update available</p>
       <Button tone="ghost" className="px-3" onClick={() => setHidden(true)}>Later</Button>
       <Button className="px-4" onClick={() => void updateServiceWorker(true)}>Update</Button>
