@@ -101,6 +101,7 @@ test('a full two-over match, offline from the first ball, with a refresh mid-ove
   await expect(page.getByText('Warriors won by 2 wickets')).toBeVisible()
   await tabs.getByRole('link', { name: 'Rankings' }).click()
   await expect(page).toHaveURL(/\/rankings$/)
+  await expect(page.getByRole('heading', { name: 'Rankings' })).toBeVisible()
   await expect(page.getByText('Dipu')).toBeVisible()
   expect(errors).toEqual([])
 })

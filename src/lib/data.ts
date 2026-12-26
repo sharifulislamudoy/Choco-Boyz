@@ -35,12 +35,9 @@ export function stateOf(m: Pick<Match, 'id' | 'setup' | 'events'>): MatchState {
   return state
 }
 
-export type Period = 'month' | 'year' | 'all'
-export function finishedIn(matches: Match[], period: Period): FinishedMatch[] {
-  const now = new Date()
-  const from = period === 'all' ? 0 : period === 'year' ? new Date(now.getFullYear(), 0, 1).getTime() : new Date(now.getFullYear(), now.getMonth(), 1).getTime()
+export function finished(matches: Match[]): FinishedMatch[] {
   return matches
-    .filter((m) => m.status === 'finished' && m.createdAt >= from)
+    .filter((m) => m.status === 'finished')
     .map((m) => ({ id: m.id, date: m.createdAt, state: stateOf(m) }))
 }
 

@@ -6,7 +6,7 @@ import { Crown, Scale, Shuffle, Users } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Avatar, Button, cx, Sheet } from '../components/ui'
 import { careers, type Side } from '../engine'
-import { finishedIn, useMatches, usePlayers } from '../lib/data'
+import { finished, useMatches, usePlayers } from '../lib/data'
 import { db } from '../lib/db'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useDraft } from './draft'
@@ -77,7 +77,7 @@ export function Teams({ onNext }: { onNext: () => void }) {
     useSensor(TouchSensor, { activationConstraint: { delay: 130, tolerance: 8 } }),
     useSensor(KeyboardSensor),
   )
-  const strength = useMemo(() => careers(finishedIn(matches, 'all')), [matches])
+  const strength = useMemo(() => careers(finished(matches)), [matches])
   const pool = d.selected.filter((id) => id !== d.common && !d.teams.some((t) => t.players.includes(id)))
   const inTeam = picked ? d.teams.findIndex((t) => t.players.includes(picked)) : -1
   const everyone = d.selected.filter((id) => id !== d.common)

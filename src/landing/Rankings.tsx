@@ -4,7 +4,7 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { Avatar, buttonClass, cx, Empty, Sheet, Tabs } from '../components/ui'
 import { type Board, POINT_ROWS, type RankRow, rankings } from '../engine'
-import { finishedIn, type Period, useMatches, usePlayers } from '../lib/data'
+import { finished, useMatches, usePlayers } from '../lib/data'
 
 const METAL = ['gold-metal', 'silver-metal', 'bronze-metal']
 
@@ -27,10 +27,9 @@ export function Rankings() {
   const { matches, loading } = useMatches()
   const people = usePlayers()
   const [board, setBoard] = useState<Board>('overall')
-  const [period, setPeriod] = useState<Period>('year')
   const [help, setHelp] = useState(false)
   const [all, setAll] = useState(false)
-  const rows = useMemo(() => rankings(finishedIn(matches, period), board), [matches, period, board])
+  const rows = useMemo(() => rankings(finished(matches), board), [matches, board])
   const any = matches.some((x) => x.status === 'finished')
   const podium = [rows[1], rows[0], rows[2]].filter((r): r is RankRow => !!r)
   const rest = rows.slice(3, all ? undefined : 10)
@@ -39,11 +38,9 @@ export function Rankings() {
       <div className="mb-6 flex flex-wrap items-end justify-between gap-3"><h1 className="title text-5xl md:text-7xl">Rankings</h1><button type="button" onClick={() => setHelp(true)} className="min-h-12 font-bold text-gold underline underline-offset-4">How points work</button></div>
       {!loading && !any ? <Empty title="No rankings yet" action={<Link to="/start" className={buttonClass()}>Start Match</Link>}>Finish one match and the table fills itself.</Empty> : (
         <>
-          <div className="mb-8 grid gap-2 md:grid-cols-[2fr_1fr]">
+          <div className="mb-8">
             <Tabs label="Ranking" value={board} onChange={setBoard} options={[['overall', 'Overall'], ['batting', 'Batting'], ['bowling', 'Bowling'], ['fielding', 'Fielding']]} />
-            <Tabs label="Period" value={period} onChange={setPeriod} options={[['month', 'Month'], ['year', 'Year'], ['all', 'All time']]} />
           </div>
-          {!rows.length && <p className="cut border border-line bg-pit p-8 text-center text-dim">No finished matches in this period.</p>}
           <ol className="mx-auto mb-4 grid max-w-3xl grid-cols-3 items-end gap-2 md:gap-4" aria-label="Top three">
             {podium.map((r) => (
               <m.li layout key={r.id} style={{ order: r.rank === 1 ? 2 : r.rank === 2 ? 1 : 3 }} initial={{ opacity: 0, y: 60 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ type: 'spring', stiffness: 150, damping: 18, delay: (3 - r.rank) * 0.1 }}>
