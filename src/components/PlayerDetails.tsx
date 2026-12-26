@@ -2,7 +2,7 @@ import { Archive, ChartNoAxesColumn, Pencil, Trash2 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { applyFix, careers, emptyCareer, formatOvers, rankings, rate, strikeRate } from '../engine'
-import { finishedIn, updatePlayer, useMatches } from '../lib/data'
+import { finished, updatePlayer, useMatches } from '../lib/data'
 import type { Player } from '../lib/db'
 import { requireLogin, toast } from '../lib/session'
 import { PlayerForm } from './PlayerForm'
@@ -16,7 +16,7 @@ export function PlayerDetails({ player: p, onGone }: { player: Player; onGone: (
   const [edit, setEdit] = useState(false)
   const [fix, setFix] = useState(false)
   const [ask, setAsk] = useState<'archive' | 'delete' | null>(null)
-  const done = useMemo(() => finishedIn(matches, 'all'), [matches])
+  const done = useMemo(() => finished(matches), [matches])
   const played = useMemo(() => careers(done).get(id), [done, id])
   const c = played || p.stats ? applyFix(played ?? emptyCareer(id), p.stats) : undefined
   const rank = useMemo(() => rankings(done, 'overall').find((r) => r.id === id), [done, id])
