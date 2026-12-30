@@ -1,28 +1,24 @@
-/** Short clips for everybody who follows a match: what happened to the last ball, drawn as a pure function of time. */
+/**
+ * Short films for everybody who follows a match: what happened to the last ball, drawn as a pure function of time.
+ * The ground is one long strip, in metres from the batter's stumps, and the camera travels along it with the ball.
+ */
 import { noise } from '../intro/blast'
-import { type Art as FilmArt, ball, clamp, dust, figure, lerp, loadPictures, MEET, METRE, outCubic, seg, shadow, smooth, soil, speed, stadium, vignette } from '../intro/scene'
+import { ball, clamp, dust, lerp, loadPictures, outCubic, seg, shadow, smooth, speed, vignette } from '../intro/scene'
+import { act, bladeOf, blend, type Cast, curve, duck, handOf, player, type Pose, type Puppets, run, shade, type Signal, STAND, umpire, walk, type Who } from './rig'
 
 type Ctx = CanvasRenderingContext2D
-type Strip = 'batter-run' | 'batter-walk' | 'duck'
-export type LiveArt = Pick<FilmArt, 'stance' | 'contact' | 'follow' | 'stadium'> & Record<Strip, HTMLImageElement>
-export const loadLiveArt = (): Promise<LiveArt> => loadPictures(['stance', 'contact', 'follow', 'stadium', 'batter-run', 'batter-walk', 'duck'])
+export type LiveArt = Puppets & { stadium: HTMLImageElement }
+const CAST: readonly Cast[] = ['man', 'field', 'umpire', 'duck']
+export async function loadLiveArt(): Promise<LiveArt> {
+  const p = await loadPictures([...CAST.map((n) => `rig-${n}` as const), 'stadium'])
+  return { stadium: p.stadium, ...(Object.fromEntries(CAST.map((n) => [n, { near: shade(p[`rig-${n}`], 0), far: shade(p[`rig-${n}`], 0.34) }])) as Puppets) }
+}
 
 export type How = 'bowled' | 'caught' | 'returned' | 'struck' | 'stumped' | 'run_out' | 'other'
 export type Clip =
   | { kind: 'dot' | 'wide' | 'four' | 'six' }
   | { kind: 'runs'; runs: number }
   | { kind: 'out'; how: How; /** Out without a run: the duck walks instead of the batter. */ duck: boolean }
-
-const BOUNCE = 0.36
-/** When bat and ball meet, or should have. */
-export const HIT = 0.62
-const LAP = 0.95
-const NEVER = 1e6
-const front = (x: Clip) => (x.kind === 'six' ? 3.3 : x.kind === 'four' ? 2.7 : x.kind === 'runs' || (x.kind === 'out' && x.how === 'run_out') ? 1.15 : x.kind === 'out' ? 2.05 : 1.7)
-const laps = (x: Clip) => (x.kind === 'runs' ? clamp(x.runs, 1, 4) : x.kind === 'out' && x.how === 'run_out' ? 1 : 0)
-const runTime = (x: Clip) => (laps(x) ? laps(x) * LAP + (x.kind === 'out' ? 0.75 : 0.35) : 0)
-const EXIT = 3.6
-export const lengthOf = (x: Clip) => front(x) + runTime(x) + (x.kind === 'out' ? EXIT : 0)
 
 function stump(c: Ctx, x: number, y: number, tall: number, turn = 0) {
   const r = tall * 0.032
@@ -71,178 +67,479 @@ function firework(c: Ctx, x: number, y: number, r: number, t: number, seed: numb
   }
   c.restore()
 }
-function trail(c: Ctx, at: (s: number) => readonly [number, number, number], t: number, from: number) {
-  c.save(); c.globalCompositeOperation = 'lighter'
-  for (let i = 1; i < 16; i++) {
-    const s = t - i * 0.013
-    if (s < from) break
-    const [x, y, r] = at(s)
-    c.beginPath(); c.arc(x, y, r * (1 - i / 18), 0, 7); c.fillStyle = `rgba(255,190,110,${0.2 * (1 - i / 16)})`; c.fill()
-  }
-  c.restore()
+
+/* The strip of ground */
+const CREASE = 1.22
+const END = 11.4 // the bowler's stumps
+const ROPE = 34
+const WALL = 36.6
+const SEAT = 38.6 // where a six comes down
+/* The clock */
+const RELEASE = 0.5
+/** When bat and ball meet, or should have. */
+export const HIT = 1.2
+const NEVER = 1e6
+const LAP = 1.75
+const UMPIRE = 2
+const EXIT = 3.2
+
+interface Cam { x: number; y: number; zoom: number }
+interface View { c: Ctx; w: number; h: number; m: number; ground: number; horizon: number; cam: Cam; at: (x: number, y: number, s?: number) => [number, number] }
+function view(c: Ctx, w: number, h: number, cam: Cam): View {
+  const m = h * 0.3 * cam.zoom, ground = h * 0.87 + cam.y * m, horizon = h * 0.47 + cam.y * m
+  return { c, w, h, m, ground, horizon, cam, at: (x, y, s = 1) => [w / 2 + (x - cam.x) * m * s, horizon + (ground - horizon) * s - y * m * s] }
 }
 
-/** From the bowler's end: the ball arrives and is played, or not. */
-function shotFront(c: Ctx, art: LiveArt, w: number, h: number, t: number, clip: Clip | null) {
-  const horizon = h * 0.4, px = Math.min(h * 0.4, w * 0.42), eye = 1.12
-  const stand = 19.1, f = px * 3.3, cam = stand - 3.3, mid = w * 0.47
-  const at = (x: number, y: number, z: number): [number, number, number] => { const s = f / Math.max(0.05, z - cam); return [mid + x * s, horizon + (eye - y) * s, s] }
-  stadium(c, art, w, h, horizon, 1.25)
-  const quad = (x1: number, x2: number, z1: number, z2: number, color: string | CanvasGradient) => {
-    const a = at(x1, 0, z1), b = at(x2, 0, z1), d = at(x2, 0, z2), e = at(x1, 0, z2)
-    c.beginPath(); c.moveTo(a[0], a[1]); c.lineTo(b[0], b[1]); c.lineTo(d[0], d[1]); c.lineTo(e[0], e[1]); c.fillStyle = color; c.fill()
+/** Sky, stands and grass. The far picture moves slowly, the grass with the camera. */
+function place(v: View, art: LiveArt) {
+  const { c, w, h, m, horizon, cam, at } = v
+  const k = (h * 0.62) / 427 * lerp(1, cam.zoom, 0.25), wide = 1350 * k, top = horizon - 427 * k
+  if (top > 0) { c.fillStyle = '#090e19'; c.fillRect(0, 0, w, top + 2) }
+  // Stars above the picture, moving a little with it.
+  if (top > 0) { c.fillStyle = 'rgba(220,226,255,.55)'; for (let i = 0; i < 50; i++) { const x = (((noise(i) * w * 1.3 - cam.x * m * 0.03) % (w * 1.3)) + w * 1.3) % (w * 1.3), r = 0.5 + noise(i + 3) * 0.7; c.fillRect(x, top - noise(i + 9) * h * 1.6, r, r) } }
+  const shift = w / 2 - cam.x * m * 0.05
+  for (let i = Math.floor(-shift / wide); shift + i * wide < w; i++) {
+    c.save(); c.translate(shift + (i + (i & 1 ? 1 : 0)) * wide, top); if (i & 1) c.scale(-1, 1)
+    c.drawImage(art.stadium, 0, 0, 1350, 440, 0, 0, wide + 1, 440 * k); c.restore()
   }
-  quad(-1.72, 1.72, cam + 0.35, 21.9, 'rgba(110,100,48,.55)')
-  quad(-1.6, 1.6, cam + 0.35, 21.7, soil(c, horizon, h))
-  for (let i = 0; i < 60; i++) {
-    const [x, y, s] = at(noise(i + 50) * 3 - 1.5, 0, 17.4 + noise(i) * 4), r = (0.02 + noise(i + 9) * 0.06) * s
-    c.beginPath(); c.ellipse(x, y, r, r * 0.22, 0, 0, 7); c.fillStyle = noise(i + 5) < 0.55 ? 'rgba(66,44,20,.2)' : 'rgba(236,208,150,.15)'; c.fill()
+  // The picture's upper edge melts into the sky.
+  if (top + h * 0.2 > 0) { const g = c.createLinearGradient(0, top, 0, top + 34 * k); g.addColorStop(0, '#090e19'); g.addColorStop(1, 'rgba(9,14,25,0)'); c.fillStyle = g; c.fillRect(0, top, w, 34 * k) }
+  if (horizon < h) {
+    const g = c.createLinearGradient(0, horizon, 0, horizon + h * 0.53)
+    g.addColorStop(0, '#7d9a2c'); g.addColorStop(0.25, '#5d8424'); g.addColorStop(0.7, '#416a1b'); g.addColorStop(1, '#2f5215')
+    c.fillStyle = g; c.fillRect(0, horizon, w, h - horizon)
   }
-  const chalk = 'rgba(250,246,232,.9)'
-  quad(-1.55, 1.55, 18.02, 18.09, chalk); quad(-1.32, 1.32, 19.75, 19.82, chalk)
+  // Mown stripes, towards the vanishing point.
+  const near = (h - horizon) / (v.ground - horizon) + 0.02, half = w / 2 / m / 0.1
+  c.fillStyle = 'rgba(16,44,6,.2)'
+  for (let i = Math.floor((cam.x - half) / 7); i * 7 < cam.x + half; i++) {
+    const p = [at(i * 7, 0, 0.03), at(i * 7 + 3.5, 0, 0.03), at(i * 7 + 3.5, 0, near), at(i * 7, 0, near)]
+    if (p[3]![0] > w * 1.6 && p[0]![0] > w) continue
+    c.beginPath(); p.forEach((q, n) => (n ? c.lineTo(...q) : c.moveTo(...q))); c.fill()
+  }
+  // Tufts of grass make the travelling visible.
+  const cell = 0.8, from = Math.floor((cam.x - w / m) / cell), to = (cam.x + w / m) / cell
+  c.lineWidth = Math.max(0.7, m * 0.009); c.lineCap = 'round'
+  for (const light of [0, 1]) {
+    c.beginPath()
+    for (let i = from; i < to; i++) for (let j = light; j < 6; j += 2) {
+      const n = i * 7 + j * 131, s = 0.45 + ((j + noise(n + 3)) / 6) * (near - 0.45), [x, y] = at((i + noise(n)) * cell, 0, s), d = m * 0.035 * s
+      if (x < -5 || x > w + 5) continue
+      c.moveTo(x - d * 0.5, y); c.lineTo(x - d * 0.8, y - d); c.moveTo(x, y); c.lineTo(x + d * 0.2, y - d * 1.4); c.moveTo(x + d * 0.5, y); c.lineTo(x + d, y - d * 0.9)
+    }
+    c.strokeStyle = light ? 'rgba(190,220,90,.3)' : 'rgba(18,44,8,.42)'; c.stroke()
+  }
+}
+function flat(v: View, x1: number, x2: number, s1: number, s2: number, color: string | CanvasGradient) {
+  const { c, at } = v
+  c.beginPath(); c.moveTo(...at(x1, 0, s1)); c.lineTo(...at(x2, 0, s1)); c.lineTo(...at(x2, 0, s2)); c.lineTo(...at(x1, 0, s2)); c.fillStyle = color; c.fill()
+}
+function pitch(v: View) {
+  const { c, at, m, w } = v
+  if (at(END + 2, 0)[0] < -m || at(-2, 0)[0] > w + m) return
+  const g = c.createLinearGradient(0, at(0, 0, 0.84)[1], 0, at(0, 0, 1.2)[1]); g.addColorStop(0, '#c1a26a'); g.addColorStop(0.5, '#b08c55'); g.addColorStop(1, '#8f6d3f')
+  flat(v, -1.9, END + 1.9, 0.83, 1.21, 'rgba(110,100,48,.5)'); flat(v, -1.7, END + 1.7, 0.85, 1.18, g)
+  for (let i = 0; i < 90; i++) {
+    const [x, y] = at(noise(i) * (END + 3) - 1.5, 0, 0.87 + noise(i + 40) * 0.29), r = (0.02 + noise(i + 9) * 0.06) * m
+    if (x < -r || x > w + r) continue
+    c.beginPath(); c.ellipse(x, y, r, r * 0.22, 0, 0, 7); c.fillStyle = noise(i + 5) < 0.55 ? 'rgba(66,44,20,.2)' : 'rgba(236,208,150,.2)'; c.fill()
+  }
+  for (const x of [0, CREASE, END - CREASE, END]) flat(v, x - 0.03, x + 0.03, 0.87, 1.16, 'rgba(250,246,232,.85)')
+}
+const SHIRTS = [[242, 181, 29], [235, 230, 215], [60, 62, 74], [186, 58, 44], [46, 104, 160], [70, 130, 80], [120, 78, 150], [38, 34, 30]] as const
+const SKIN = [[214, 158, 112], [178, 122, 80], [140, 94, 62]] as const
+/** Rope, boards and the crowd behind them. `joy` lets the people jump. */
+function edge(v: View, art: LiveArt, joy: number, t: number) {
+  const { c, at, m, w, h } = v
+  if (at(ROPE - 4, 0)[0] > w + m) return
+  const bow = (s: number) => ROPE - 0.045 * (2.2 / s - 2.2) ** 2
+  flat(v, WALL, WALL + 30, 0.9, 1.4, 'rgba(10,20,4,.35)')
+  // Crowd
+  const [x, base] = at(WALL, 0, 0.96), high = m * 4.6, tile = high * 3.1
+  if (x < w) {
+    c.save(); c.beginPath(); c.rect(x, base - high - m, w - x + 9, high + m); c.clip()
+    c.fillStyle = '#14100c'; c.fillRect(x, base - high, w - x + 9, high)
+    for (let i = 0; x + i * tile < w; i++) c.drawImage(art.stadium, 495, 294, 360, 114, x + i * tile, base - high, tile + 1, high)
+    c.restore()
+    c.fillStyle = '#2a231a'; c.fillRect(x, base - high - m * 0.12, w - x + 9, m * 0.12)
+    // Rows of people, the nearer the larger
+    for (let row = 0; row < 3; row++) {
+      const y0 = base - m * (2.1 - row * 0.62), step = m * (0.5 + row * 0.05), r = m * (0.13 + row * 0.015)
+      const dim = 0.5 + row * 0.13
+      for (let i = 0; x + i * step < w + step; i++) {
+        const n = i * 5 + row * 57, jump = joy * Math.abs(Math.sin(t * 9 + noise(n) * 7)) * m * 0.17
+        const px = x + (i + 0.4 + noise(n + 1) * 0.35) * step, py = y0 - jump - noise(n + 2) * m * 0.08
+        if (px < x + r * 2) continue
+        const tone = (rgb: readonly number[]) => `rgb(${rgb.map((q) => Math.round(q * dim)).join()})`
+        const shirt = tone(SHIRTS[Math.floor(noise(n + 6) * SHIRTS.length)]!), skin = tone(SKIN[Math.floor(noise(n + 7) * SKIN.length)]!)
+        const up = joy * (noise(n + 4) < 0.75 ? 1 : 0.2)
+        c.lineCap = 'round'
+        for (const q of [-1, 1]) {
+          const ex = px + q * r * (1.9 + 0.3 * Math.sin(t * 8 + n)), ey = py + r * lerp(3.4, -1.9, up)
+          c.strokeStyle = skin; c.lineWidth = r * 0.6; c.beginPath(); c.moveTo(px + q * r * 1.3, py + r * 1.5); c.lineTo(ex, ey); c.stroke()
+        }
+        c.fillStyle = shirt; c.beginPath(); c.roundRect(px - r * 1.7, py + r * 0.95, r * 3.4, Math.min(m * 0.95, base - m * 0.12 - py - r), r); c.fill()
+        c.fillStyle = skin; c.beginPath(); c.arc(px, py, r, 0, 7); c.fill()
+        c.fillStyle = '#0c0806'; c.beginPath(); c.arc(px, py - r * 0.12, r * 1.02, Math.PI, 0); c.fill()
+      }
+    }
+    // Boards
+    const [bx, by] = at(WALL - 0.3, 0, 1), tall = m * 0.95
+    c.fillStyle = '#0d0b07'; c.fillRect(bx, by - tall, w - bx + 9, tall)
+    c.fillStyle = '#f2b51d'; c.fillRect(bx, by - tall, w - bx + 9, tall * 0.07); c.fillRect(bx, by - tall * 0.07, w - bx + 9, tall * 0.07)
+    c.font = `850 ${tall * 0.62}px 'Big Shoulders Variable', Impact, sans-serif`; c.textBaseline = 'middle'; c.textAlign = 'left'
+    const sign = c.measureText('CHOCO BOYZ').width + tall * 0.6
+    for (let i = 0; bx + i * sign < w; i++) { c.fillStyle = i % 2 ? '#fff4d6' : '#f2b51d'; c.fillText('CHOCO BOYZ', bx + i * sign + tall * 0.3, by - tall * 0.48) }
+  }
+  // Rope
+  const near = Math.max(1.05, (h - v.horizon) / (v.ground - v.horizon) + 0.03)
+  for (const [wide, lift, color] of [[0.17, -0.02, 'rgba(0,0,0,.35)'], [0.13, 0.05, '#e9e2cf'], [0.05, 0.085, '#ffffff']] as const) {
+    c.beginPath()
+    for (let i = 0; i <= 32; i++) { const s = lerp(0.12, near, (i / 32) ** 1.6), a = at(bow(s) - wide / 2, lift, s); if (i) c.lineTo(...a); else c.moveTo(...a) }
+    for (let i = 32; i >= 0; i--) { const s = lerp(0.12, near, (i / 32) ** 1.6); c.lineTo(...at(bow(s) + wide / 2, lift, s)) }
+    c.fillStyle = color; c.fill()
+  }
+}
 
-  const out = clip?.kind === 'out' ? clip.how : null
-  const missed = out === 'bowled' || out === 'stumped' || clip?.kind === 'wide'
-  const breaks = out === 'bowled' ? HIT + 0.05 : out === 'stumped' ? HIT + 0.42 : out === 'other' ? HIT + 0.12 : NEVER
-  const at2 = 0.6
-  const [sx, sy, ss] = at(at2, 0, 19.8)
-  shadow(c, sx, sy, 0.3 * ss, 0.35)
-  wicket(c, sx, sy, 0.71 * ss, t - breaks)
-  flash(c, sx, sy - 0.4 * ss, 0.8 * ss, seg(t, breaks, breaks + 0.3))
-
-  const [ox, oy, os] = at(-MEET[0] / METRE, 0, stand), u = os / METRE
-  shadow(c, ox - 50 * u, oy + 4 * u, 190 * u, 0.6)
-  const big = clip?.kind === 'six' || clip?.kind === 'four' || out === 'caught'
-  const load = clip ? smooth(seg(t, 0.2, 0.46)) : 0, swing = clip && clip.kind !== 'wide' ? smooth(seg(t, 0.48, 0.57)) : 0
-  const through = big || clip?.kind === 'runs' || out === 'run_out' ? smooth(seg(t, HIT + 0.01, HIT + 0.1)) : 0
-  if (swing < 0.5) figure(c, art, 'stance', { x: ox - 7 * load * u, y: oy, u, turn: -0.03 * load, squash: 1 - 0.022 * load })
-  if (swing > 0 && through < 0.5) {
-    for (let i = 4; i >= 1; i--) figure(c, art, 'contact', { x: ox - 9 * i * (1 - swing) * u, y: oy, u, turn: -0.07 * i * (1 - swing), alpha: 0.18 * swing })
-    if (swing >= 0.5) figure(c, art, 'contact', { x: ox, y: oy, u })
+interface Spot { x: number; y: number; s?: number }
+const R = 0.075
+function orb(v: View, p: Spot, spin: number) {
+  const s = p.s ?? 1, [x, y] = v.at(p.x, p.y, s), [gx, gy] = v.at(p.x, 0, s), r = Math.max(2.6, R * v.m * s)
+  shadow(v.c, gx, gy, r * 1.7 * (1 + p.y * 0.12), 0.5 / (1 + p.y * 0.35))
+  ball(v.c, x, y - r * 0.6, r, spin)
+}
+/** Streak where the ball has just been. */
+function tail(v: View, path: (t: number) => Spot, t: number, from: number, glow = 1) {
+  const { c } = v, left: [number, number][] = [], right: [number, number][] = [], N = 14
+  let head: [number, number] = [0, 0], end = head
+  for (let i = 0; i <= N; i++) {
+    const q = Math.max(from, t - i * 0.013), p = path(q), a = v.at(p.x, p.y, p.s), r = Math.max(2.6, R * v.m * (p.s ?? 1)); a[1] -= r * 0.6
+    if (i) {
+      const dx = a[0] - end[0], dy = a[1] - end[1], long = Math.hypot(dx, dy)
+      if (long < 0.01) break
+      const wide = r * 0.9 * (1 - i / (N + 1)); left.push([a[0] - (dy / long) * wide, a[1] + (dx / long) * wide]); right.push([a[0] + (dy / long) * wide, a[1] - (dx / long) * wide])
+    } else head = a
+    end = a
+    if (q === from) break
   }
-  if (through > 0) for (const i of [2, 1, 0]) figure(c, art, 'follow', { x: ox, y: oy, u, turn: -0.09 * i * (1 - seg(t, HIT, HIT + 0.2)), alpha: i ? through * 0.2 : through < 0.5 ? 0 : 1 })
-  if (!clip) { vignette(c, w, h, w / 2, h * 0.5); return }
+  if (left.length < 2 || glow <= 0) return
+  const g = c.createLinearGradient(...head, ...end); g.addColorStop(0, `rgba(255,232,200,${0.6 * glow})`); g.addColorStop(1, 'rgba(255,232,200,0)')
+  c.beginPath(); c.moveTo(...head); for (const p of left) c.lineTo(...p); for (const p of right.reverse()) c.lineTo(...p); c.closePath(); c.fillStyle = g; c.fill()
+}
+function man(v: View, art: LiveArt, who: Who, p: Pose, x: number, o: { s?: number; up?: number; way?: number; turn?: number; holds?: 'bat' | 'ball' | null } = {}) {
+  const s = o.s ?? 1, [px, py] = v.at(x, o.up ?? 0, s), [, gy] = v.at(x, 0, s), m = v.m * s
+  if (px < -m * 1.6 || px > v.w + m * 1.6) return
+  shadow(v.c, px, gy, m * 0.62 * (1 - clamp(o.up ?? 0) * 0.4), 0.5)
+  player(v.c, art, who, p, { x: px, y: py, m, way: o.way, turn: o.turn }, o.holds ?? null)
+}
+
+/* Movements of the batter. Times count from the hit. */
+const GUARD: Pose = { hip: 0.86, lean: 0.24, nod: -0.16, f1x: -0.24, f1y: 0, f2x: 0.22, f2y: 0, h1x: 0.17, h1y: -0.42, h2x: 0.22, h2y: -0.5, bat: -0.32 }
+const LIFT: Partial<Pose> = { hip: 0.88, lean: 0.12, nod: -0.06, f2x: 0.42, f2y: 0.13, h1x: -0.12, h1y: -0.14, h2x: -0.04, h2y: -0.2, bat: -2.3 }
+const DOWN: Partial<Pose> = { hip: 0.82, lean: 0.26, nod: -0.05, f2x: 0.58, f2y: 0, h1x: 0.1, h1y: -0.36, h2x: 0.17, h2y: -0.4, bat: -1 }
+const MEETS: Partial<Pose> = { hip: 0.81, lean: 0.24, f1y: 0.03, h1x: 0.36, h1y: -0.34, h2x: 0.42, h2y: -0.4, bat: 0.16 }
+const hit = act(GUARD, [[-0.62, {}], [-0.3, LIFT], [-0.1, DOWN], [0, MEETS], [0.1, { hip: 0.84, lean: 0.1, h1x: 0.52, h1y: 0.02, h2x: 0.55, h2y: 0, bat: 1.7 }], [0.26, { hip: 0.9, lean: -0.06, nod: -0.2, f1y: 0.05, h1x: 0.24, h1y: 0.32, h2x: 0.28, h2y: 0.3, bat: 3.3 }], [0.6, { nod: -0.3, h1x: 0.16, h1y: 0.28, h2x: 0.22, h2y: 0.27, bat: 3.75 }], [1.2, { hip: 0.93, lean: 0, nod: -0.24, f1y: 0, h1x: 0.14, h1y: 0.02, h2x: 0.2, h2y: 0, bat: 3.3 }]])
+const push = act(GUARD, [[-0.62, {}], [-0.3, { ...LIFT, bat: -1.4, h1y: -0.28, h2y: -0.34 }], [-0.1, DOWN], [0, { ...MEETS, bat: 0.12 }], [0.18, { h1x: 0.44, h1y: -0.28, h2x: 0.5, h2y: -0.34, bat: 0.75 }], [0.5, { hip: 0.86, h1x: 0.36, h2x: 0.42, bat: 0.4 }]])
+const block = act(GUARD, [[-0.62, {}], [-0.3, { ...LIFT, bat: -1.1, h1y: -0.3, h2y: -0.36 }], [-0.06, { ...DOWN, bat: -0.3, h1x: 0.3, h2x: 0.36 }], [0, { ...MEETS, bat: -0.12 }], [0.5, { bat: -0.16 }], [1, { ...GUARD }]])
+const miss = act(GUARD, [[-0.62, {}], [-0.3, LIFT], [-0.04, DOWN], [0.08, MEETS], [0.2, { hip: 0.84, lean: 0.12, h1x: 0.5, h1y: -0.02, h2x: 0.54, h2y: -0.04, bat: 1.5 }], [0.4, { h1x: 0.42, h1y: 0.05, h2x: 0.48, h2y: 0.03, bat: 1.9 }], [0.95, { hip: 0.92, lean: 0.12, nod: 0.3, f1y: 0, h1x: 0.18, h1y: -0.5, h2x: 0.22, h2y: -0.52, bat: 0.5 }]])
+const leave = act(GUARD, [[-0.5, {}], [-0.2, { hip: 0.9, h1x: 0.12, h1y: -0.1, h2x: 0.18, h2y: -0.14, bat: -2.5 }], [0.4, { nod: 0.1 }], [0.9, GUARD]])
+const heave = act(GUARD, [[-0.62, {}], [-0.3, LIFT], [-0.1, DOWN], [0, MEETS], [0.12, { hip: 0.86, lean: 0, h1x: 0.4, h1y: 0.16, h2x: 0.4, h2y: 0.14, bat: 2.4 }], [0.3, { lean: -0.2, nod: 0.05, h1x: -0.26, h1y: -0.26, h2x: -0.16, h2y: -0.2, bat: 5.1 }], [0.7, { h1x: -0.24, h1y: -0.34, h2x: -0.14, h2y: -0.3, bat: 5.4 }], [1.1, { hip: 0.93, lean: 0.1, nod: 0.3, h1x: 0.1, h1y: -0.5, h2x: 0.14, h2y: -0.52, bat: 6.2 }]])
+const STANCE = 1
+const sad: Pose = { ...STAND, nod: 0.36, lean: 0.12, bat: 0.12 }
+
+/* Movements of the others */
+const bowl = act(run(0), [[-0.17, { hip: 0.9, lean: -0.12, nod: 0.05, f1x: 0.14, f1y: 0.34, f2x: -0.22, f2y: 0.06, h1x: -0.5, h1y: -0.28, h2x: 0.3, h2y: 0.6 }], [-0.07, { hip: 0.92, lean: -0.1, f1x: -0.12, f1y: 0.04, f2x: 0.52, f2y: 0.18, h1x: -0.5, h1y: 0.42, h2x: 0.5, h2y: 0.22 }], [0, { hip: 0.9, lean: 0.16, f1x: -0.36, f1y: 0.03, f2x: 0.45, f2y: 0, h1x: 0.12, h1y: 0.78, h2x: 0.12, h2y: -0.5 }], [0.12, { hip: 0.84, lean: 0.62, nod: -0.3, f1x: -0.42, f1y: 0.3, f2x: 0.2, h1x: 0.55, h1y: -0.1, h2x: -0.4, h2y: -0.2 }], [0.3, { hip: 0.82, lean: 0.55, f1x: 0.4, f1y: 0.08, f2x: -0.1, h1x: 0.1, h1y: -0.62, h2x: -0.3, h2y: -0.4 }], [0.55, { hip: 0.84, lean: 0.3, nod: -0.2, f1x: 0.22, f1y: 0, f2x: -0.24, h1x: 0.28, h1y: -0.42, h2x: 0.32, h2y: -0.38 }]])
+const CROUCH: Pose = { ...STAND, hip: 0.72, lean: 0.5, nod: -0.4, f1x: -0.2, f2x: 0.24, h1x: 0.34, h1y: -0.4, h2x: 0.4, h2y: -0.38 }
+const READY: Pose = { ...STAND, hip: 0.84, lean: 0.34, nod: -0.25, f1x: -0.22, f2x: 0.24, h1x: 0.32, h1y: -0.38, h2x: 0.36, h2y: -0.34 }
+const SKY: Pose = { ...STAND, hip: 0.9, lean: -0.1, nod: -0.32, f1x: -0.2, f2x: 0.2, h1x: 0.2, h1y: 0.7, h2x: 0.25, h2y: 0.7 }
+const HUG: Partial<Pose> = { hip: 0.78, lean: 0.28, nod: 0.12, h1x: 0.24, h1y: -0.2, h2x: 0.27, h2y: -0.14 }
+const YELL: Partial<Pose> = { hip: 0.95, lean: -0.08, nod: -0.2, f1x: -0.14, f2x: 0.16, h1x: 0.16, h1y: 0.76, h2x: 0.36, h2y: -0.1 }
+/** From catching the ball to shouting; 0 is the catch. */
+const caught = act(SKY, [[0, {}], [0.2, HUG], [0.42, HUG], [0.66, YELL]])
+const taken = act({ ...READY, h1x: 0.46, h1y: -0.06, h2x: 0.5, h2y: -0.02 }, [[0, {}], [0.16, HUG], [0.4, YELL]])
+/** Jumping for joy. */
+const hop = (t: number) => (t <= 0 ? 0 : Math.abs(Math.sin(t * 6.4)) * 0.3)
+const gather = act(READY, [[-0.3, {}], [0, { hip: 0.56, lean: 1.12, nod: -0.5, f1x: -0.28, f2x: 0.3, h1x: 0.2, h1y: -0.6, h2x: 0.3, h2y: -0.56 }], [0.26, { hip: 0.88, lean: -0.14, nod: 0, f1x: -0.28, f2x: 0.42, f2y: 0.12, h1x: -0.5, h1y: 0.3, h2x: 0.56, h2y: 0.14 }], [0.4, { hip: 0.86, lean: 0.24, f2x: 0.5, f2y: 0, h1x: 0.38, h1y: 0.5, h2x: 0.1, h2y: -0.4 }], [0.6, { hip: 0.86, lean: 0.4, f1x: -0.3, f1y: 0.1, h1x: 0.4, h1y: -0.45, h2x: -0.2, h2y: -0.5 }], [0.9, READY]])
+const THROW = 0.4
+const DIVE: Pose = { ...STAND, hip: 0.32, lean: 1.38, nod: -0.55, f1x: -0.86, f1y: 0.16, f2x: -0.8, f2y: 0.3, h1x: 0.68, h1y: 0.02, h2x: 0.6, h2y: -0.14, bat: 1.45 }
+/** Gloves, or hands, that sweep into the stumps. */
+const smash = act({ ...READY, h1x: 0.5, h1y: -0.14, h2x: 0.52, h2y: -0.1 }, [[0, {}], [0.12, { hip: 0.8, lean: 0.3, h1x: 0.3, h1y: -0.2, h2x: 0.32, h2y: -0.16 }], [0.3, { hip: 0.72, lean: 0.62, f2x: 0.42, h1x: 0.6, h1y: -0.36, h2x: 0.6, h2y: -0.32 }], [0.5, { h1x: 0.62, h1y: -0.3 }], [0.85, { ...YELL }]])
+const appeal = act(READY, [[0, {}], [0.3, { hip: 0.78, lean: -0.12, nod: -0.1, h1x: 0.42, h1y: 0.62, h2x: 0.36, h2y: 0.66 }], [0.9, {}]])
+
+const LEFTWARDS = -1
+const RUNUP = 13.2
+const bowlerAt = (t: number) => (t < RELEASE - 0.17 ? RUNUP - (t / (RELEASE - 0.17)) * 2.15 : curve([[RELEASE - 0.17, RUNUP - 2.15], [RELEASE, 10.35], [RELEASE + 0.5, 9.75]], t))
+const from: Spot = (() => { const p = handOf('fielder', bowl(0)); return { x: bowlerAt(RELEASE) - p[0], y: p[1] } })()
+const meet: Spot = (() => { const p = bladeOf(hit(0)); return { x: STANCE + p[0] + 0.1, y: p[1] } })()
+const palm = (who: Who, p: Pose, x: number, way: number): Spot => { const q = handOf(who, p); return { x: x + q[0] * way, y: q[1] } }
+
+/* What happens to a ball that has been hit */
+const PEAK = 1.75 // seconds in the air
+const CATCH_X = 19
+const hands = palm('fielder', SKY, CATCH_X, LEFTWARDS)
+const PICK = 0.8
+const PICK_X = 17.6
+const ground = palm('fielder', gather(0), PICK_X, LEFTWARDS)
+const toss = palm('fielder', gather(THROW), PICK_X, LEFTWARDS)
+const TAKE_X = END + 0.62
+const TAKE = 1.62
+const BREAK = TAKE + 0.32
+const grab = palm('fielder', smash(0), TAKE_X, 1)
+const BACK = 0.42 // straight back to the bowler
+const BACK_X = 9.75
+const back = palm('fielder', taken(0), BACK_X, LEFTWARDS)
+const KEEP_X = -0.86
+const STUMPED = 0.62
+const gloves = palm('keeper', smash(0), KEEP_X, 1)
+
+const outOf = (x: Clip) => (x.kind === 'out' ? x.how : null)
+/** The ball from the bowler's hand on. */
+function flight(clip: Clip, t: number): Spot {
+  const how = outOf(clip), pitchX = 4.2, bounce = lerp(RELEASE, HIT, 0.66)
+  const target: Spot = how === 'bowled' ? { x: 1.5, y: 0.4 } : how === 'struck' ? { x: STANCE + 0.72, y: 0.36 } : how === 'stumped' ? { x: 2.9, y: 0.62 } : clip.kind === 'wide' ? { x: 1.5, y: 0.8, s: 1.25 } : meet
+  const side = clip.kind === 'wide' ? 1 + 0.25 * seg(t, RELEASE, HIT) : 1
+  if (t < bounce) { const k = seg(t, RELEASE, bounce); return { x: lerp(from.x, pitchX, k), y: Math.max(0.03, from.y + 0.25 * k - (from.y + 0.22) * k * k), s: side } }
+  if (t < HIT) { const k = seg(t, bounce, HIT); return { x: lerp(pitchX, target.x, k), y: lerp(0.03, target.y, k) + 0.16 * Math.sin(k * Math.PI), s: side } }
+  const d = t - HIT, fall = (k: number, y: number, bounces: number) => y * (1 - k) ** 1.5 * Math.abs(Math.cos(k * bounces * Math.PI)) + 0.03
+  if (clip.kind === 'six') { const k = d / 1.9; return k < 1 ? { x: lerp(meet.x, SEAT, k), y: lerp(meet.y, 2.1, k) + 5.4 * 4 * k * (1 - k) } : { x: SEAT, y: 2.1 } }
+  if (clip.kind === 'four') {
+    const x = curve([[0, meet.x], [0.5, 16], [1.05, 28.2], [1.5, 35], [1.8, WALL - 0.5], [2.1, WALL - 0.9]], d)
+    const hopIt = x > ROPE ? 0.2 * Math.abs(Math.sin(clamp((x - ROPE) / 2.4) * Math.PI)) : 0
+    return { x, y: fall(clamp(d / 1.1), meet.y, 5.5) + hopIt }
+  }
+  if (how === 'caught') { const k = clamp(d / PEAK); return { x: lerp(meet.x, hands.x, k), y: lerp(meet.y, hands.y, k) + 4.3 * 4 * k * (1 - k) } }
+  if (how === 'returned') { const k = clamp(d / BACK); return { x: lerp(meet.x, back.x, k), y: lerp(meet.y, back.y, k) + 0.3 * Math.sin(k * Math.PI) } }
+  if (clip.kind === 'runs' || how === 'run_out') {
+    if (d < PICK) { const k = 1 - (1 - d / PICK) ** 2; return { x: lerp(meet.x, ground.x, k), y: fall(k, meet.y, 4.5) } }
+    if (d < PICK + THROW) return palm('fielder', gather(d - PICK), PICK_X, LEFTWARDS)
+    const k = clamp((d - PICK - THROW) / (TAKE - PICK - THROW))
+    return { x: lerp(toss.x, grab.x, k), y: lerp(toss.y, grab.y, k) + 0.5 * Math.sin(k * Math.PI) }
+  }
+  if (how === 'bowled') { const k = seg(d, 0, 0.07), j = clamp((d - 0.07) / 0.6); return { x: k < 1 ? lerp(1.5, 0.05, k) : -outCubic(j) * 2.2, y: k < 1 ? lerp(0.4, 0.45, k) : 0.03 + 0.45 * (1 - j) * Math.abs(Math.cos(j * 5)) } }
+  if (how === 'stumped') { const k = clamp(d / 0.3); return { x: lerp(2.9, gloves.x, k), y: lerp(0.62, gloves.y, k) } }
+  if (clip.kind === 'wide') { const k = clamp(d / 0.36), g = palm('keeper', WIDE_TAKE, -3.2, 1); return { x: lerp(1.5, g.x, k), y: lerp(0.8, g.y, k), s: 1.25 } }
+  if (how === 'struck') { const k = outCubic(clamp(d / 0.6)); return { x: lerp(STANCE + 0.72, STANCE + 1.5, k), y: fall(k, 0.36, 2.5) } }
+  const k = outCubic(clamp(d / 0.9)); return { x: lerp(meet.x, how === 'other' ? 6 : 3.4, k), y: fall(k, meet.y, 3.5) }
+}
+const WIDE_TAKE: Pose = { ...READY, lean: 0.55, hip: 0.8, f2x: 0.4, h1x: 0.55, h1y: -0.05, h2x: 0.57, h2y: 0 }
+
+/** The part of the film with the ball in it. */
+const PLAY = (x: Clip): number => {
+  if (x.kind === 'six') return HIT + 3.1
+  if (x.kind === 'four') return HIT + 2.7
+  if (x.kind === 'runs') return HIT + PICK + THROW + 0.12
+  if (x.kind === 'wide') return HIT + 1
+  if (x.kind !== 'out') return HIT + 1.25
+  const long: Record<How, number> = { bowled: 2.3, caught: PEAK + 1.6, returned: BACK + 1.5, struck: 1.9, stumped: STUMPED + 1.3, run_out: BREAK + 1.2, other: 1.8 }
+  return HIT + long[x.how]
+}
+const laps = (x: Clip) => (x.kind === 'runs' ? clamp(x.runs, 1, 4) : 0)
+const runTime = (x: Clip) => (laps(x) ? laps(x) * LAP + 0.45 : 0)
+const signalled = (x: Clip) => x.kind === 'six' || x.kind === 'four' || x.kind === 'wide' || x.kind === 'out'
+/** Films one after the other: the ball, the running, the umpire, the way back. */
+function parts(x: Clip) {
+  const play = PLAY(x), ran = play + runTime(x), sign = ran + (signalled(x) ? UMPIRE : 0)
+  return { play, ran, sign, end: sign + (x.kind === 'out' ? EXIT : 0) }
+}
+export const lengthOf = (x: Clip) => parts(x).end
+/** The moment everybody can see what the ball was worth. */
+export function tellAt(x: Clip): number {
+  if (x.kind === 'six') return HIT + 1.55
+  if (x.kind === 'four') return HIT + 1.42
+  if (x.kind === 'out') return HIT + { bowled: 0.2, caught: PEAK + 0.1, returned: BACK + 0.1, struck: 0.3, stumped: STUMPED + 0.05, run_out: BREAK + 0.05, other: 0.35 }[x.how]
+  return HIT + 0.25
+}
+
+/** After the stumps go down, the film slows for a moment. */
+const slow = (t: number, at: number, long = 0.55, rate = 0.3) => (t < at ? t : t < at + long ? at + (t - at) * rate : t - long * (1 - rate))
+
+function shotPlay(c: Ctx, art: LiveArt, w: number, h: number, real: number, clip: Clip) {
+  const how = outOf(clip)
+  const t = how === 'bowled' ? slow(real, HIT + 0.09, 0.9) : how === 'run_out' ? slow(real, HIT + BREAK + 0.02) : how === 'stumped' ? slow(real, HIT + STUMPED + 0.02) : real
+  const d = t - HIT, path = (s: number) => flight(clip, s)
+  // The camera looks at where the ball is on average around now, which keeps it calm.
+  let x = 0, y = 0
+  const high = clip.kind === 'six' || how === 'caught', late = high ? 0.2 * smooth(seg(d, 0, 0.3)) * (1 - smooth(seg(d, 0.6, 1.1))) : 0.1 * smooth(seg(d, 0, 0.3))
+  for (let i = -3; i <= 4; i++) { const p = path(Math.min(Math.max(RELEASE, t + i * 0.05 - late), Math.max(HIT, t))); x += p.x / 8; y += path(Math.max(HIT, t + i * 0.03)).y / 8 }
+  const far = clip.kind === 'six' || clip.kind === 'four' || how === 'caught' || how === 'run_out' || clip.kind === 'runs'
+  const near = how === 'bowled' ? 0.9 : how === 'stumped' ? 0.9 : clip.kind === 'wide' ? 0 : 1.75
+  const start = lerp(curve([[0, RUNUP - 2.6], [RELEASE, 9.6]], t), Math.max(near, x + 0.3), smooth(seg(t, RELEASE - 0.1, RELEASE + 0.28)))
+  const after = !far && how !== 'returned' ? lerp(start, near, smooth(seg(d, -0.25, 0.25))) : start
+  const cam: Cam = { x: clip.kind === 'wide' ? lerp(after, -1.4, smooth(seg(d, -0.1, 0.45))) : after, y: 0, zoom: 1 }
+  if (clip.kind === 'six') { cam.zoom = curve([[0, 1], [0.7, 0.5], [1.4, 0.5], [2.1, 0.84], [3.1, 0.9]], d); cam.x += 1.4 * smooth(seg(d, 0.2, 0.9)); cam.x = Math.min(cam.x, 36.4) }
+  if (clip.kind === 'four') { cam.zoom = 1 - 0.14 * smooth(seg(d, 0.1, 0.8)); cam.x = Math.min(cam.x + 0.8 * seg(d, 0.2, 1), 34.9) }
+  if (how === 'caught') { cam.x += 1.2 * smooth(seg(d, 0.2, 0.7)) * (1 - smooth(seg(d, 1.2, PEAK))); cam.zoom = curve([[0, 1], [0.65, 0.54], [1.2, 0.56], [PEAK, 1.02], [PEAK + 0.9, 1.12]], d) }
+  if (how === 'run_out') { cam.x = lerp(cam.x, END - 0.9, smooth(seg(d, PICK + THROW + 0.08, TAKE))); cam.zoom = curve([[PICK + THROW, 1], [TAKE, 0.92], [BREAK + 0.2, 1.04]], d) }
+  // A high ball stays in the picture, the ground too for as long as possible.
+  if (high) cam.y = Math.max(0, y + 0.1 - 0.72 / (0.3 * cam.zoom)) * smooth(seg(d, 0, 0.2))
+  if (how === 'struck') cam.x = lerp(cam.x, 8.2, smooth(seg(d, 0.35, 0.8))) // the bowler asks the umpire
+  if (how === 'bowled') cam.zoom = 1 + 0.18 * smooth(seg(d, 0, 0.3))
+  if (how === 'stumped') cam.zoom = 1 + 0.12 * smooth(seg(d, 0.2, 0.7))
+  const v = view(c, w, h, cam)
+  const joy = clip.kind === 'six' ? seg(d, 1.3, 1.75) : clip.kind === 'four' ? seg(d, 1.2, 1.7) : 0
+  place(v, art); pitch(v); edge(v, art, joy, t)
+
+  // Stumps at both ends
+  const falls = how === 'bowled' ? 0.07 : how === 'stumped' ? STUMPED : how === 'other' ? 0.27 : NEVER
+  const stumps = (sx: number, gone: number, way: number) => {
+    const [px, py] = v.at(sx, 0)
+    if (px < -v.m * 3 || px > w + v.m * 3) return
+    shadow(c, px, py, 0.3 * v.m, 0.35); wicket(c, px, py, 0.72 * v.m, gone, way)
+    flash(c, px, py - 0.45 * v.m, 0.9 * v.m, seg(gone, 0, 0.16))
+  }
+  stumps(0, d - falls, how === 'stumped' ? 1 : -1)
+  stumps(END, how === 'run_out' ? d - BREAK : -1, LEFTWARDS)
+
+  // Keeper
+  if (how === 'stumped') man(v, art, 'keeper', d < 0 ? blend(CROUCH, smash(0), smooth(seg(d, -0.3, 0.1))) : smash(d - 0.3), KEEP_X, { up: hop(d - 1.1) * 0.5 })
+  else if (clip.kind === 'wide') man(v, art, 'keeper', blend(CROUCH, d < 0.36 ? WIDE_TAKE : blend(WIDE_TAKE, READY, smooth(seg(d, 0.4, 0.8))), smooth(seg(d, -0.2, 0.3))), -3.2, { s: 1 + 0.25 * smooth(seg(d, -0.35, 0.25)) })
+  else man(v, art, 'keeper', blend(CROUCH, READY, smooth(seg(d, -0.2, 0.2))), -3.2)
+
+  // Bowler
+  {
+    const b = t - RELEASE, bx = bowlerAt(t)
+    let p = b < -0.17 ? run((RUNUP - bx) * 1.02 + 0.3) : blend(run((RUNUP - bx) * 1.02 + 0.3), bowl(b), smooth(seg(b, -0.17, -0.1)))
+    let up = b > -0.17 && b < -0.05 ? Math.sin(seg(b, -0.17, -0.05) * Math.PI) * 0.1 : 0, holds: 'ball' | null = b < 0 ? 'ball' : null, at = bx, way = LEFTWARDS
+    if (how === 'returned') { p = d < BACK ? blend(p, taken(0), smooth(seg(d, 0.05, BACK - 0.05))) : taken(d - BACK); if (d >= BACK) { holds = 'ball'; up = hop(d - BACK - 0.4) } }
+    if (how === 'struck') p = d > 0.4 ? blend(p, appeal(d - 0.4), smooth(seg(d, 0.4, 0.55))) : p
+    if (how === 'run_out') {
+      // Back to the stumps to wait for the throw, then round and down with the bails.
+      const k = seg(d, 0.1, 1.15); at = lerp(bx, TAKE_X, smooth(k)); way = d < 0.05 ? -1 : lerp(-1, 1, smooth(seg(d, 0.05, 0.2)))
+      if (d >= TAKE) way = lerp(1, -1, smooth(seg(d, TAKE + 0.08, TAKE + 0.2)))
+      p = d < 1 ? blend(p, run(at * 1.2), smooth(seg(d, 0.05, 0.25))) : READY
+      if (d >= 1) p = blend(run(at * 1.2), smash(0), smooth(seg(d, 1, 1.2)))
+      if (d >= TAKE) { p = smash(d - TAKE); holds = 'ball'; up = hop(d - TAKE - 0.95) }
+    }
+    man(v, art, 'fielder', p, at, { way, up, holds })
+  }
+
+  // Batter
+  const stroke = clip.kind === 'six' || clip.kind === 'four' || how === 'caught' || how === 'returned' ? hit : clip.kind === 'runs' || how === 'run_out' ? push : how === 'bowled' || how === 'stumped' || how === 'struck' ? miss : how === 'other' ? heave : clip.kind === 'wide' ? leave : block
+  let pose = stroke(how === 'bowled' || how === 'struck' ? d - 0.05 : d), root = STANCE, up = 0
+  if (how === 'stumped') { root = STANCE + 1.15 * smooth(seg(d, -0.55, -0.12)); if (d < -0.1) pose = blend(blend(GUARD, run((root - STANCE) * 1.4 + 0.4, true), Math.sin(Math.PI * seg(d, -0.55, -0.1))), pose, seg(d, -0.35, -0.1)) }
+  if (clip.kind === 'runs' || how === 'run_out') {
+    const go = Math.max(0, d - 0.2), gone = how === 'run_out' ? curve([[0, 0], [0.35, 1], [1.35, 6.1], [BREAK - 0.2, 7.35], [BREAK + 0.15, 7.7]], go) : (go * go * 6) / (go + 0.5)
+    root = STANCE + gone; pose = blend(pose, run(gone + 0.3, true), smooth(seg(go, 0, 0.3)))
+    if (how === 'run_out') { const k = smooth(seg(d, BREAK - 0.38, BREAK - 0.1)); pose = blend(pose, DIVE, k); up = 0.16 * Math.sin(Math.PI * seg(d, BREAK - 0.38, BREAK - 0.02)) }
+    // The partner comes the other way.
+    man(v, art, 'batter', run(gone + 0.9, true), END - 1.5 - gone, { s: 0.9, way: LEFTWARDS, holds: 'bat' })
+  }
+  if (how === 'caught' || how === 'returned') pose = blend(pose, sad, smooth(seg(d, 1.3, 1.8)))
+  // Bowled: a look back at what is left of the stumps.
+  const look = how === 'bowled' ? lerp(1, -1, smooth(seg(d, 0.95, 1.15))) : 1
+  man(v, art, 'batter', pose, root, { holds: 'bat', up, way: look })
+  if (how === 'run_out') { const [px, py] = v.at(root + 0.2, 0); dust(c, px, py, v.m * 0.9, seg(d, BREAK - 0.12, BREAK + 0.45)) }
+
+  // The one who goes for the ball
+  let hidden = d >= 0 && ((how === 'caught' && d >= PEAK) || (how === 'returned' && d >= BACK) || (how === 'run_out' && d >= TAKE))
+  if (how === 'caught') {
+    const k = seg(d, 0.35, PEAK - 0.22), fx = lerp(CATCH_X + 4.6, CATCH_X, smooth(k)), e = d - PEAK
+    const p = e >= 0 ? caught(e) : blend(k > 0 ? run((CATCH_X + 4.6 - fx) + 0.4) : READY, SKY, smooth(seg(d, PEAK - 0.62, PEAK - 0.12)))
+    man(v, art, 'fielder', p, fx, { way: LEFTWARDS, holds: e >= 0 ? 'ball' : null, up: hop(e - 0.62) })
+    flash(c, ...v.at(hands.x, hands.y), v.m * 0.8, seg(e, 0, 0.25))
+  }
+  if (clip.kind === 'runs' || how === 'run_out') {
+    const fx = curve([[0, PICK_X + 2.4], [PICK - 0.15, PICK_X]], d), e = d - PICK
+    man(v, art, 'fielder', blend(run(PICK_X + 2.4 - fx + 0.3), gather(e), smooth(seg(d, PICK - 0.34, PICK - 0.08))), fx, { way: LEFTWARDS, holds: e >= 0 && e < THROW ? 'ball' : null })
+    if (e >= 0 && e < THROW) hidden = true
+  }
+  if (clip.kind === 'four') {
+    // Runs along with the ball, dives, and is just too late.
+    const go = curve([[0.1, 24.6], [0.45, 25.6], [1.12, 30.6], [1.4, 32.6], [1.75, 33.1]], d), k = smooth(seg(d, 1.0, 1.22))
+    man(v, art, 'fielder', d < 0.1 ? READY : blend(run(go - 24.6), { ...DIVE, h1x: 0.7, h1y: -0.05 }, k), go, { s: 0.94, up: 0.22 * Math.sin(Math.PI * seg(d, 1.0, 1.32)) })
+    const [px, py] = v.at(go + 0.4, 0, 0.95); dust(c, px, py, v.m * 0.9, seg(d, 1.28, 1.8))
+  }
+  if (clip.kind === 'six') man(v, art, 'fielder', blend(run(d * 4.4 + 0.2), { ...STAND, nod: -0.4, h1x: 0.1, h1y: -0.62, h2x: 0.12, h2y: -0.6 }, smooth(seg(d, 1.1, 1.4))), curve([[0.2, 27.5], [1.35, 32.7]], d))
 
   // Ball
-  const meetY = -MEET[1] / METRE, side = clip.kind === 'wide' ? -1.15 : out === 'bowled' ? 0.34 : 0
-  const incoming = (s: number): [number, number, number] => {
-    const a = seg(s, 0, BOUNCE), b = seg(s, BOUNCE, HIT)
-    const z = s < BOUNCE ? lerp(cam + 0.45, 17.9, a) : lerp(17.9, stand - 0.12, b)
-    const y = s < BOUNCE ? eye + 0.25 + 0.3 * a - (eye + 0.51) * a ** 2 : 0.04 + 1.7 * b - (1.74 - meetY) * b * b
-    const p = at(lerp(0.12, 0.05, a) * (1 - b) + side * (0.55 * a + 0.45 * b), y, z)
-    return [p[0], p[1], 0.05 * p[2]]
+  if (t >= RELEASE && !hidden && !(how === 'stumped' && d > 0.3) && !(clip.kind === 'wide' && d > 0.36) && !(clip.kind === 'six' && d > 1.9)) {
+    const quick = d < 0 || clip.kind === 'six' || clip.kind === 'four' || how === 'caught' ? 1 : 0.6
+    tail(v, path, t, d < 0 ? RELEASE : HIT, quick * (clip.kind === 'four' ? 1 - seg(d, 1.2, 1.7) : 1))
+    orb(v, path(t), -t * 11 * (d > 0 ? -1 : 1))
   }
-  const [hx, hy] = at(0, meetY, stand - 0.12)
-  const roll = (x: number, z: number, hop: number, long: number) => (s: number): [number, number, number] => {
-    const k = outCubic(seg(s, HIT, HIT + long)), p = at(x * k, 0.05 + meetY * (1 - k) * Math.abs(Math.cos(k * hop)), lerp(stand - 0.12, z, k))
-    return [p[0], p[1], 0.05 * p[2]]
+  // In the gloves
+  if (how === 'stumped' && d > 0.3 || clip.kind === 'wide' && d > 0.36) {
+    const wide = clip.kind === 'wide', g = wide ? palm('keeper', d < 0.4 ? WIDE_TAKE : blend(WIDE_TAKE, READY, smooth(seg(d, 0.4, 0.8))), -3.2, 1) : palm('keeper', smash(d - 0.3), KEEP_X, 1), [bx, by] = v.at(g.x, g.y + (wide ? 0 : hop(d - 1.1) * 0.5), wide ? 1.25 : 1)
+    ball(c, bx + v.m * 0.05, by, R * v.m, 0.6)
   }
-  const leaving: ((s: number) => [number, number, number]) | null =
-    clip.kind === 'dot' ? roll(-0.75, 18.1, 9, 0.9) : clip.kind === 'runs' || out === 'run_out' ? roll(-4.2, 17.2, 11, 0.7)
-      : clip.kind === 'four' ? (s) => { const k = seg(s, HIT, HIT + 0.42), p = at(-1.35 * k, 0.06 + meetY * (1 - k) ** 2, lerp(stand - 0.12, cam + 0.5, k)); return [p[0], p[1], 0.05 * p[2]] }
-        : clip.kind === 'six' ? (s) => { const k = seg(s, HIT, HIT + 0.75), e = outCubic(k); return [lerp(hx, w * 0.8, e), lerp(hy, h * 0.13, Math.sin(e * Math.PI / 2)), lerp(0.05, 0.012, e) * px] }
-          : out === 'caught' ? (s) => { const k = (s - HIT) / 1.3; return [lerp(hx, w * 0.16, k), hy - Math.sin(clamp(k) * Math.PI) * h * 0.75 + k * h * 0.1, lerp(0.05, 0.075, k) * px] }
-            : out === 'returned' ? (s) => { const k = seg(s, HIT, HIT + 0.5), p = at(0.35 * k, meetY + 0.95 * k, lerp(stand - 0.12, cam + 0.32, k)); return [p[0], p[1], 0.05 * p[2]] }
-              : out === 'struck' || out === 'other' ? roll(-0.25, 18.6, 7, 0.6) : null
-  if (t < HIT) {
-    speed(c, w, h, w / 2, h * 0.5, t, 0.45 * (1 - seg(t, 0.1, 0.4)))
-    trail(c, incoming, t, 0)
-    ball(c, ...incoming(t), t * 14)
-  } else if (leaving) {
-    const [x, y, r] = leaving(t)
-    trail(c, leaving, t, HIT)
-    if (r < h && x > -r && !(clip.kind === 'six' && t > HIT + 0.75) && !(clip.kind === 'four' && t > HIT + 0.42)) ball(c, x, y, r, t * 11)
-  } else if (missed && t < HIT + 0.35) {
-    const k = seg(t, HIT, HIT + 0.35)
-    const p = out === 'bowled' ? at(lerp(0.34, at2, clamp(k * 6)) + Math.max(0, k - 0.17) * 1.2, lerp(meetY, 0.42, clamp(k * 6)) + Math.max(0, k - 0.17) * 0.5, lerp(stand, 19.8, clamp(k * 6)) + Math.max(0, k - 0.17) * 3)
-      : at(side * (1 + k * 0.1), meetY, stand + k * 5)
-    ball(c, p[0], p[1], 0.05 * p[2], t * 14)
-  }
-  { const p = at(0.05 + side * 0.55, 0.02, 17.9); dust(c, p[0], p[1], 0.35 * p[2], seg(t, BOUNCE, BOUNCE + 0.45)) }
-  if (!missed) flash(c, hx, hy, px * (big ? 0.75 : 0.4), seg(t, HIT, HIT + (big ? 0.28 : 0.18)))
-  if (clip.kind === 'six' || clip.kind === 'four') speed(c, w, h, hx, hy, t, 0.8 * seg(t, HIT, HIT + 0.05) * (1 - seg(t, HIT + 0.25, HIT + 0.7)))
+  { const p = v.at(4.2, 0.03, clip.kind === 'wide' ? 1.16 : 1); dust(c, p[0], p[1], 0.4 * v.m, seg(t, lerp(RELEASE, HIT, 0.66), HIT + 0.2)) }
+  const touched = !(how === 'bowled' || how === 'stumped' || clip.kind === 'wide'), strong = stroke === hit
+  if (touched) flash(c, ...v.at(how === 'struck' ? STANCE + 0.72 : meet.x, how === 'struck' ? 0.36 : meet.y), v.m * (strong ? 1.1 : 0.55), seg(d, 0, strong ? 0.26 : 0.16))
+  if (clip.kind === 'six' || clip.kind === 'four') speed(c, w, h, w * 0.5, h * 0.55, t, 0.5 * seg(d, 0, 0.05) * (1 - seg(d, 0.25, 0.6)))
+
+  // Joy
   if (clip.kind === 'six') {
-    flash(c, w * 0.8, h * 0.13, h * 0.3, seg(t, HIT + 0.7, HIT + 1))
-    const R = Math.min(w, h) * 0.42
-    ;[[0.8, 0.17, 0.75], [0.2, 0.22, 1.05], [0.56, 0.1, 1.3], [0.9, 0.36, 1.5], [0.1, 0.4, 1.65]].forEach(([x, y, d], i) => firework(c, w * x!, h * y!, R * (0.8 + noise(i) * 0.4), t - HIT - d!, i))
+    flash(c, ...v.at(SEAT, 2.1), v.m * 1.8, seg(d, 1.86, 2.2))
+    const r = Math.min(w, h) * 0.42
+    ;[[0.24, 0.24, 1.62], [0.74, 0.18, 1.85], [0.48, 0.12, 2.1], [0.9, 0.34, 2.3], [0.1, 0.36, 2.4]].forEach(([px, py, s], i) => firework(c, w * px!, h * py!, r * (0.8 + noise(i) * 0.4), d - s!, i))
   }
-  if (clip.kind === 'four') [[0.15, 0.25, 0.5], [0.85, 0.25, 0.7], [0.5, 0.12, 0.95]].forEach(([x, y, d], i) => firework(c, w * x!, h * y!, Math.min(w, h) * 0.3, t - HIT - d!, i + 7))
+  if (clip.kind === 'four') [[0.2, 0.22, 1.5], [0.8, 0.2, 1.7], [0.5, 0.12, 1.95]].forEach(([px, py, s], i) => firework(c, w * px!, h * py!, Math.min(w, h) * 0.32, d - s!, i + 7))
   vignette(c, w, h, w / 2, h * 0.5)
 }
 
-function sprite(c: Ctx, im: HTMLImageElement, i: number, x: number, y: number, size: number, flip = false, turn = 0, alpha = 1) {
-  const cell = im.naturalHeight
-  c.save(); c.globalAlpha *= alpha; c.translate(x, y); c.rotate(turn); if (flip) c.scale(-1, 1)
-  c.drawImage(im, i * cell, 0, cell, cell, -size / 2, -size, size, size)
-  c.restore()
-}
-const RUN = [0, 1, 2, 1] as const
-
-function field(c: Ctx, art: LiveArt, w: number, h: number) {
-  stadium(c, art, w, h, h * 0.42, 1.12)
-  const top = h * 0.75, g = c.createLinearGradient(0, top, 0, h)
-  g.addColorStop(0, '#b99a63'); g.addColorStop(0.5, '#a98650'); g.addColorStop(1, '#80623a')
-  c.fillStyle = 'rgba(110,100,48,.55)'; c.fillRect(0, top - h * 0.012, w, h)
-  c.fillStyle = g; c.fillRect(0, top, w, h - top)
-  for (let i = 0; i < 70; i++) {
-    const r = (0.004 + noise(i + 9) * 0.014) * h
-    c.beginPath(); c.ellipse(noise(i) * w, lerp(top, h, noise(i + 40)), r, r * 0.25, 0, 0, 7); c.fillStyle = noise(i + 5) < 0.55 ? 'rgba(66,44,20,.2)' : 'rgba(236,208,150,.18)'; c.fill()
-  }
-}
-const LEFT = 0.1
-const RIGHT = 0.9
-function crease(c: Ctx, h: number, x: number, inwards: number) {
-  const p = x + inwards * h * 0.14
-  c.beginPath(); c.moveTo(p + h * 0.03, h * 0.75); c.lineTo(p + h * 0.045, h * 0.75); c.lineTo(p - h * 0.03, h); c.lineTo(p - h * 0.055, h); c.fillStyle = 'rgba(250,246,232,.85)'; c.fill()
-}
-
-/** From the side: both batters cross as often as they really ran. */
+/** Both batters cross as often as they really ran; the camera runs along. */
 function shotRun(c: Ctx, art: LiveArt, w: number, h: number, t: number, clip: Clip) {
-  const n = laps(clip), out = clip.kind === 'out', ground = h * 0.93, size = h * 0.66
-  const x1 = w * LEFT, x2 = w * RIGHT, reach = h * 0.12
-  // A run out ends one step short, with the stumps already down.
-  const end = out ? LAP * 0.8 : NEVER
-  field(c, art, w, h)
-  crease(c, h, x1, 1); crease(c, h, x2, -1)
-  wicket(c, x1, h * 0.86, h * 0.22, -1)
-  wicket(c, x2, h * 0.86, h * 0.22, t - end)
-  flash(c, x2, h * 0.75, h * 0.3, seg(t, end, end + 0.3))
-  const runner = (y: number, s: number, first: boolean) => {
-    const done = Math.min(n - 0.0001, t / LAP), lap = Math.floor(done), k = Math.min(1, t / LAP - lap)
-    const right = first === (lap % 2 === 0)
-    const go = lerp(k, smooth(k), 0.6), stop = out && first ? Math.min(go, 0.86 + seg(t, end, end + 0.5) * 0.05) : go
-    const a = x1 + reach, b = x2 - reach, x = right ? lerp(a, b, stop) : lerp(b, a, stop)
-    const gone = Math.abs(b - a) * (lap + stop), i = Math.floor(gone / (s * 0.27))
-    const resting = t >= n * LAP || (out && t > end + 0.35)
-    shadow(c, x, y, s * 0.33, 0.5)
-    const hop = resting ? 0 : Math.abs(Math.sin((gone / (s * 0.54)) * Math.PI)) * s * 0.035
-    if (!resting) sprite(c, art['batter-run'], RUN[(i + 3) % 4]!, x - (right ? 1 : -1) * s * 0.05, y - hop, s, !right, 0, 0.16)
-    sprite(c, art['batter-run'], resting ? 1 : RUN[i % 4]!, x, y - hop, s, !right, 0.02 * (right ? 1 : -1))
-    if (!resting) dust(c, x - (right ? 1 : -1) * s * 0.25, y, s * 0.16, (gone / (s * 0.54)) % 1)
-  }
-  runner(h * 0.83, size * 0.86, false)
-  runner(ground, size, true)
-  if (out) {
-    const k = seg(t, end - 0.28, end)
-    if (k < 1) ball(c, lerp(w * 0.45, x2, k), lerp(-h * 0.05, h * 0.7, k ** 0.8), h * 0.018, t * 14)
-  }
+  const n = laps(clip), a = CREASE - 0.25, b = END - CREASE + 0.25, long = b - a
+  const lap = Math.min(n - 1, Math.floor(t / LAP)), k = Math.min(1, t / LAP - lap)
+  // Off quickly, a full sprint, and a last stretch of the bat into the crease.
+  const go = curve([[0, 0], [0.22, 0.14], [0.8, 0.86], [1, 1]], k), right = lap % 2 === 0, over = lap === n - 1
+  const x = right ? lerp(a, b, go) : lerp(b, a, go), other = a + b - x
+  const lead = curve([[0, 0], [n * LAP, 0]], t) + (right ? 1 : -1) * 0.55 * Math.sin(Math.PI * k)
+  const v = view(c, w, h, { x: clamp(x + lead, 1.7, END - 1.7), y: 0, zoom: 1.02 })
+  place(v, art); pitch(v); edge(v, art, 0, t)
+  const stumps = (sx: number) => { const [px, py] = v.at(sx, 0, 0.96); shadow(c, px, py, 0.3 * v.m, 0.35); wicket(c, px, py, 0.7 * v.m, -1) }
+  stumps(0); stumps(END)
+  const slide = smooth(seg(k, 0.78, 0.94)) * (1 - smooth(seg(k, over ? 1.2 : 0.97, over ? 1.3 : 1)))
+  const reachOut: Pose = { ...run(long * go + 0.3, true), hip: 0.74, lean: 0.72, nod: -0.4, h1x: 0.55, h1y: -0.42, bat: 1.05 }
+  const rest = over ? smooth(seg(t, n * LAP + 0.02, n * LAP + 0.35)) : 0
+  const p = blend(blend(run(long * go + 0.3, true), reachOut, slide), { ...STAND, lean: 0.14, nod: -0.1, bat: 0.2 }, rest)
+  // Turning takes the first moment of every further run.
+  const way = (lap ? lerp(-1, 1, smooth(seg(k, 0, 0.09))) : 1) * (right ? 1 : -1)
+  man(v, art, 'batter', p, other, { s: 0.88, way: -way, holds: 'bat' })
+  man(v, art, 'batter', p, x, { s: 1.04, way, holds: 'bat' })
+  for (const [px, s, dir] of [[other, 0.88, -1], [x, 1.04, 1]] as const) { const q = v.at(px - dir * (right ? 1 : -1) * 0.35, 0, s); dust(c, q[0], q[1], 0.42 * v.m * s, k < 0.95 ? ((long * go) / 1.25) % 1 : 1) }
   vignette(c, w, h, w / 2, h * 0.5)
 }
 
-/** The long way back: head down with the bat, or the duck. Steps follow the distance, so the feet never slide. */
+/** The umpire has the last word. */
+function shotUmpire(c: Ctx, art: LiveArt, w: number, h: number, t: number, clip: Clip) {
+  const kind = clip.kind === 'out' ? 'out' : clip.kind as 'four' | 'six' | 'wide', push = smooth(clamp(t / UMPIRE))
+  const v = view(c, w, h, { x: 5.7 + push * 0.12, y: 0.16, zoom: 1.5 + push * 0.12 })
+  place(v, art)
+  c.fillStyle = 'rgba(4,6,12,.34)'; c.fillRect(0, 0, w, h)
+  const word = { out: 'OUT', four: 'FOUR', six: 'SIX', wide: 'WIDE' }[kind], color = { out: '#ff4a3d', four: '#2ed3ff', six: '#b26bff', wide: '#ffb52e' }[kind]
+  const face = (px: number) => { c.font = `850 ${px}px 'Big Shoulders Variable', Impact, sans-serif`; c.letterSpacing = `${px * 0.06}px` }
+  const show = smooth(seg(t, 0.42, 0.7))
+  c.save(); face(100); const f = Math.min(h * 0.9, (w * 94) / c.measureText(word).width); c.restore()
+  c.save(); c.globalAlpha = show * 0.95; c.translate(w / 2, h * 0.52); c.scale(lerp(1.35, 1, show), lerp(1.35, 1, show))
+  face(f); c.textAlign = 'center'; c.textBaseline = 'middle'
+  c.fillStyle = color; c.fillText(word, f * 0.03, f * 0.04); c.restore()
+
+  const up = kind === 'out' ? curve([[0.28, 0], [0.5, 1.5], [0.72, 3.2], [0.86, 3.1], [2, 3.12]], t) : 0
+  const wave = Math.sin((t - 0.35) * 8.2), on = smooth(seg(t, 0.2, 0.45)) * (1 - smooth(seg(t, 1.72, 1.95)))
+  const breath = Math.sin(t * 3) * 0.015
+  const s: Signal = { left: 0.06 + breath, leftFore: 0, right: 0.06 + breath, rightFore: 0, finger: kind === 'out', nod: Math.sin(t * 3) }
+  if (kind === 'out') { s.left = 0.06 + up * 0.985; s.leftFore = 1.1 * Math.sin(Math.PI * seg(t, 0.28, 0.72)) }
+  if (kind === 'six') { const k = curve([[0.22, 0], [0.62, 1.04], [0.8, 0.98], [2, 1]], t); s.left = s.right = 0.06 + k * 2.86; s.leftFore = s.rightFore = 0.8 * Math.sin(Math.PI * seg(t, 0.22, 0.66)) + 0.05 * Math.sin(t * 9) }
+  if (kind === 'wide') { const k = curve([[0.22, 0], [0.56, 1.05], [0.74, 0.98], [2, 1]], t); s.left = s.right = 0.06 + k * 1.5; s.leftFore = s.rightFore = 0.35 * Math.sin(Math.PI * seg(t, 0.22, 0.6)) }
+  if (kind === 'four') { s.left = 0.06 + on * (0.42 + wave * 0.92); s.leftFore = on * (0.12 + Math.sin((t - 0.35) * 8.2 - 0.7) * 0.42) }
+  const tall = h * 1.1 * (1 + push * 0.04), foot = h * 1.455
+  umpire(c, art, w / 2, foot, tall, s)
+  vignette(c, w, h, w / 2, h * 0.5)
+}
+
+/** The long way back: head down with the bat, or the duck. */
 function shotExit(c: Ctx, art: LiveArt, w: number, h: number, t: number, clip: Extract<Clip, { kind: 'out' }>) {
-  field(c, art, w, h)
-  const sx = w * 0.16
-  crease(c, h, sx, 1)
-  const broken = clip.how === 'bowled' || clip.how === 'stumped' || clip.how === 'run_out' || clip.how === 'other'
-  wicket(c, sx, h * 0.86, h * 0.22, broken ? 9 : -1)
-  const y = h * 0.94, k = t / EXIT
+  const broken = clip.how === 'bowled' || clip.how === 'stumped' || clip.how === 'other'
+  const v = view(c, w, h, { x: 1.3 + t * 0.35, y: 0, zoom: 1.05 })
+  place(v, art); pitch(v)
+  { const [px, py] = v.at(0, 0, 0.94); shadow(c, px, py, 0.3 * v.m, 0.35); wicket(c, px, py, 0.7 * v.m, broken ? 9 : -1) }
   if (clip.duck) {
-    const size = h * 0.56, x = lerp(-size * 0.4, w + size * 0.4, k), step = (x + size * 0.4) / (size * 0.2)
+    const size = h * 0.56, gone = t * h * 0.36, x = w * 0.2 + gone, y = v.at(0, 0, 1.06)[1]
     shadow(c, x, y, size * 0.36, 0.5)
-    sprite(c, art.duck, Math.floor(step) % 4, x, y - Math.abs(Math.sin(step * Math.PI / 2)) * size * 0.03, size, false, Math.sin(step * Math.PI / 2) * 0.055)
-    for (const [from, word] of [[0.2, 'Quack!'], [0.56, 'Quack…']] as const) {
-      const a = seg(k, from, from + 0.04) * (1 - seg(k, from + 0.2, from + 0.24))
+    duck(c, art, x, y, size, gone)
+    for (const [from, word] of [[0.35, 'Quack!'], [1.75, 'Quack…']] as const) {
+      const a = seg(t, from, from + 0.12) * (1 - seg(t, from + 0.85, from + 1))
       if (a <= 0) continue
       const bx = x + size * 0.02, by = y - size * 1.13, f = h * 0.075
       c.save(); c.globalAlpha = a; c.font = `850 ${f}px 'Big Shoulders Variable', Impact, sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle'
@@ -251,29 +548,46 @@ function shotExit(c: Ctx, art: LiveArt, w: number, h: number, t: number, clip: E
       c.beginPath(); c.moveTo(bx + f * 0.1, by + f * 0.7); c.lineTo(bx + f * 0.7, by + f * 0.7); c.lineTo(bx + f * 0.6, by + f * 1.25); c.fill()
       c.fillStyle = '#17130b'; c.fillText(word, bx, by + f * 0.05); c.restore()
     }
-  } else {
-    const size = h * 0.72, x = lerp(w * 0.3, w + size * 0.32, k), step = (x - w * 0.3) / (size * 0.3)
-    shadow(c, x, y, size * 0.27, 0.55)
-    sprite(c, art['batter-walk'], Math.floor(step * 8) % 8, x, y, size)
-  }
-  c.fillStyle = 'rgba(30,0,0,.16)'; c.fillRect(0, 0, w, h)
+  } else man(v, art, 'batter', walk(t * 1.15), 0.95 + t * 1.15, { s: 1.06, holds: 'bat' })
+  c.fillStyle = 'rgba(30,0,0,.14)'; c.fillRect(0, 0, w, h)
   vignette(c, w, h, w / 2, h * 0.5)
 }
 
-/** Without a clip the batter waits for the next ball. */
+/** Between two balls: the batter taps the bat and looks up. */
+function shotWait(c: Ctx, art: LiveArt, w: number, h: number, t: number) {
+  const v = view(c, w, h, { x: 1.75, y: 0, zoom: 1 })
+  place(v, art); pitch(v)
+  const [px, py] = v.at(0, 0); shadow(c, px, py, 0.3 * v.m, 0.35); wicket(c, px, py, 0.72 * v.m, -1)
+  const breath = Math.sin(t * 2.1), q = t % 3.4, tap = Math.sin(Math.PI * seg(q, 1.9, 2.15)) + Math.sin(Math.PI * seg(q, 2.25, 2.5))
+  man(v, art, 'batter', { ...GUARD, hip: GUARD.hip + breath * 0.006, lean: GUARD.lean + breath * 0.012, nod: GUARD.nod - 0.05 * Math.sin(t * 0.9), h1y: GUARD.h1y + tap * 0.05, h2y: GUARD.h2y + tap * 0.05, bat: GUARD.bat - tap * 0.28 }, STANCE, { holds: 'bat' })
+  vignette(c, w, h, w / 2, h * 0.5)
+}
+
+/** Seconds a wipe needs to cover the picture, and again to clear it. */
+export const WIPE = 0.26
+/** Two shots are joined by a slanted band in club colours that covers the picture exactly at the cut. */
+function wipe(c: Ctx, w: number, h: number, k: number) {
+  if (Math.abs(k) >= 1) return
+  const lean = h * 0.35, wide = w + lean * 2 + h * 0.5, x = -lean + k * (wide + lean)
+  const band = (from: number, to: number, color: string) => { c.beginPath(); c.moveTo(from + lean, 0); c.lineTo(to + lean, 0); c.lineTo(to, h); c.lineTo(from, h); c.fillStyle = color; c.fill() }
+  band(x - h * 0.25, x + wide - h * 0.25, '#0d0b07')
+  band(x - h * 0.25, x - h * 0.17, '#f2b51d'); band(x + wide - h * 0.33, x + wide - h * 0.25, '#f2b51d')
+}
+
+/** Without a clip the batter waits for the next ball. A clip starts at -WIPE and is over at its length + WIPE. */
 export function drawLive(c: Ctx, art: LiveArt, w: number, h: number, clip: Clip | null, t = 0) {
   c.clearRect(0, 0, w, h)
-  if (!clip) return shotFront(c, art, w, h, 0, null)
-  const a = front(clip), b = a + runTime(clip)
+  if (!clip) return shotWait(c, art, w, h, t)
+  const p = parts(clip)
+  if (t < 0 || t >= p.end) { shotWait(c, art, w, h, t - p.end); return wipe(c, w, h, (t < 0 ? t : t - p.end) / WIPE) }
+  const shock = clip.kind === 'six' || clip.kind === 'four' ? HIT : clip.kind === 'out' && clip.how === 'bowled' ? HIT + 0.07 : NEVER
+  const jolt = t < shock || t > shock + 0.4 ? 0 : (1 - (t - shock) / 0.4) ** 2 * h * 0.014
   c.save()
-  const jolt = clip.kind === 'six' || clip.kind === 'four' || (clip.kind === 'out' && clip.how === 'bowled') ? (t < HIT || t > HIT + 0.45 ? 0 : 1 - (t - HIT) / 0.45) * h * 0.016 : 0
-  if (jolt) { c.translate(w / 2 + Math.sin(t * 97) * jolt, h / 2 + Math.cos(t * 83) * jolt); c.scale(1.05, 1.05); c.translate(-w / 2, -h / 2) }
-  if (t < a) shotFront(c, art, w, h, t, clip)
-  else if (t < b) shotRun(c, art, w, h, t - a, clip)
-  else if (clip.kind === 'out') shotExit(c, art, w, h, t - b, clip)
+  if (jolt) { c.translate(w / 2 + Math.sin(t * 71) * jolt, h / 2 + Math.cos(t * 59) * jolt); const near = 1 + (jolt / h) * 3; c.scale(near, near); c.translate(-w / 2, -h / 2) }
+  if (t < p.play) shotPlay(c, art, w, h, t, clip)
+  else if (t < p.ran) shotRun(c, art, w, h, t - p.play, clip)
+  else if (t < p.sign) shotUmpire(c, art, w, h, t - p.ran, clip)
+  else if (clip.kind === 'out') shotExit(c, art, w, h, t - p.sign, clip)
   c.restore()
-  // A short dip to black joins the shots.
-  const total = lengthOf(clip)
-  const dark = Math.max(...[a, b, total].map((x) => 1 - clamp(Math.abs(t - x) / 0.12)), 1 - clamp(t / 0.15))
-  if (dark > 0) { c.fillStyle = `rgba(0,0,0,${dark})`; c.fillRect(0, 0, w, h) }
+  for (const cut of new Set([0, p.play, p.ran, p.sign, p.end])) wipe(c, w, h, (t - cut) / WIPE)
 }
