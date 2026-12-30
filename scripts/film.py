@@ -98,7 +98,7 @@ def puppet(name, k, parts):
         x += small.width + pad * 2
     out = Image.new('RGBA', (x, max(c.height for c, _ in cells) + pad * 2))
     for im, at in cells: out.paste(im, (at, pad))
-    save(out, f'rig2-{name}')  # a new number whenever parts move: phones keep the old picture for a while
+    save(out, f'rig3-{name}')  # a new number whenever parts move: phones keep the old picture for a while
     return rows
 
 sheets = {}
@@ -112,7 +112,7 @@ man = {
     'head': part('manT1', (165, 10, 325, 165), [(238, 118)], only=man_head, under=[([(219, 104), (263, 120), (257, 152), (228, 140)], (232, 104))]),
     'torso': part('manT1', (165, 90, 292, 390), [(228, 358), (206, 160), (238, 118)], without=[man_head]),
     'upper': part('manT1', (443, 120, 515, 338), [(479, 155), (481, 312)], disc=((481, 315, 13), (478, 290))),
-    'fore': part('manT2', (85, 135, 155, 355), [(119, 163), (119, 316)], disc=((119, 162, 17), (117, 200))),
+    'fore': part('manT2', (85, 135, 155, 355), [(119, 168), (119, 316)], only=[(80, 176), (160, 176), (160, 360), (80, 360)], disc=((119, 172, 14), (117, 200))),
     'thigh': part('manB1', (176, 122, 277, 360), [(226, 160), (240, 334)]),
     'shin': part('manB1', *SHIN, tint=black_knee, without=[shoe]),
     'foot': part('manB1', (410, 352, 548, 440), [(449, 382), (449, 433)], only=shoe, under=[([(424, 358), (484, 358), (486, 392), (424, 392)], (440, 300))]),
@@ -130,14 +130,29 @@ field = {
     'boot': part('manB1', (410, 352, 548, 440), [(449, 382), (449, 433)], only=shoe, under=[([(424, 358), (484, 358), (486, 392), (424, 392)], (430, 400))]),
     'glove': part('manT2', (85, 135, 155, 355), [(119, 163), (119, 316)], disc=((119, 162, 17), (117, 200))),
 }
-# The batter side-on, chest to the viewer: drawn on a transparent sheet.
+# The batter while batting, seen from behind: drawn on a transparent sheet with the chest in front.
 sheets['side'] = Image.open(SRC / 'side.png').convert('RGBA')
+def from_behind(im):
+    """No buttons and no open collar: plain cloth, a folded collar, the spine and two back pockets."""
+    big = im.resize((im.width * 4, im.height * 4), Image.LANCZOS); d = ImageDraw.Draw(big)
+    q = lambda pts: [(x * 4, y * 4) for x, y in pts]
+    def arch(x1, x2, y, deep, n=24): return [(x1 + (x2 - x1) * i / n, y + deep * (1 - (2 * i / n - 1) ** 2)) for i in range(n + 1)]
+    ink, cloth, fold = (12, 11, 10, 255), (39, 39, 40, 255), (24, 24, 25, 255)
+    d.polygon(q([(108, 186), (128, 166), (222, 168), (234, 196), (217, 236), (199, 238), (186, 252), (160, 300), (126, 300), (112, 250), (120, 226), (92, 224)]), fill=cloth)
+    d.polygon(q([(178, 205), (185, 300), (180, 420), (174, 420), (178, 300)]), fill=fold)
+    for x1, x2, y in ((100, 158, 292), (196, 238, 300)): d.polygon(q(arch(x1, x2, y, 10) + arch(x1, x2, y, 4)[::-1]), fill=fold)
+    band = arch(110, 232, 184, 22) + [(222, 166)] + arch(222, 128, 165, 4)
+    d.polygon(q(band), fill=(247, 186, 40, 255)); d.line(q(band + band[:1]), fill=ink, width=11, joint='curve')
+    d.line(q(arch(122, 226, 176, 13)), fill=(196, 134, 20, 255), width=8)
+    for x in (92, 192): d.line(q([(x, 490), (x + 52, 488)]), fill=ink, width=9); d.line(q([(x, 494), (x + 52, 492)]), fill=(66, 66, 66, 255), width=5)
+    out = big.resize(im.size, Image.LANCZOS); out.putalpha(im.getchannel('A'))
+    # Piping that belongs to the chest, and the stripes of the hips, which the legs have themselves.
+    a = np.asarray(out).copy(); y, x = np.mgrid[:a.shape[0], :a.shape[1]]
+    gold = (a[..., 0].astype(int) - a[..., 2] > 24) & (((y > 214) & (y < 312) & (x > 60) & (x < 262)) | (y > 447))
+    a[gold, :3] = (39, 39, 40)
+    return Image.fromarray(a, 'RGBA')
 side = {
-    'torso': part('side', (30, 153, 321, 599), [(177, 528), (82, 240), (272, 246), (176, 196)]),
-    'thigh': part('side', (358, 247, 518, 593), [(436, 290), (456, 556)]),
-    'pad': part('side', (569, 267, 711, 630), [(640, 352), (640, 612)]),
-    'shoe': part('side', (761, 500, 873, 648), [(827, 530), (815, 634)]),
-    'fore': part('side', (951, 277, 1068, 614), [(1015, 306), (1009, 556)], only=[(940, 330), (1080, 330), (1080, 630), (940, 630)], disc=((1014, 322, 33), (1012, 345))),
+    'torso': part('side', (30, 153, 321, 599), [(177, 528), (82, 240), (272, 246), (180, 180)], tint=from_behind, only=[(0, 0), (360, 0), (360, 440), (292, 446), (296, 500), (284, 540), (250, 562), (178, 552), (110, 562), (68, 540), (58, 500), (64, 446), (0, 440)]),
     'bat': part('side', (1143, 56, 1233, 655), [(1188, 118), (1188, 204), (1188, 520), (1188, 648)]),
 }
 ELBOW = 372

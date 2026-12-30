@@ -143,13 +143,14 @@ export function player(c: Ctx, art: Puppets, who: Who, p: Pose, { x, y, m, way =
   c.restore()
 }
 
-/* The batter while batting: side-on, chest to the viewer, both hands on the bat. Foot 1 is the back one, hand 1 the grip. */
+/* The batter while batting, seen from behind as on television: foot 1 is the back one, hand 1 the grip of both. */
 const S = PARTS.side
+const SLIM = 0.88
 function sideOn(p: Pose) {
   const t = S.torso, cos = Math.cos(p.lean), sin = Math.sin(p.lean), hip: P2 = [0, -p.hip * PX]
-  // Knees bent, the upper body comes forward, towards the viewer.
-  const squat = lerp(0.86, 1, clamp((p.hip - 0.8) / 0.14))
-  const on = (x: number, y: number): P2 => { const dx = x - t[4], dy = (y - t[5]) * squat; return [hip[0] + dx * cos - dy * sin, hip[1] + dx * sin + dy * cos] }
+  // Knees bent, the upper body goes forward, away from the viewer.
+  const squat = lerp(0.88, 1, clamp((p.hip - 0.8) / 0.14))
+  const on = (x: number, y: number): P2 => { const dx = (x - t[4]) * SLIM, dy = (y - t[5]) * squat; return [hip[0] + dx * cos - dy * sin, hip[1] + dx * sin + dy * cos] }
   const back = on(t[6], t[7]), front = on(t[8], t[9]), neck = on(t[10], t[11])
   const grip: P2 = [(back[0] + front[0]) / 2 + p.h1x * PX, (back[1] + front[1]) / 2 - p.h1y * PX], blade = Math.PI / 2 - p.bat
   const low = away(grip, blade, S.bat[7] - S.bat[5])
@@ -158,30 +159,30 @@ function sideOn(p: Pose) {
 /** The middle of the blade: metres forwards and up from the root. */
 export function bladeOf(p: Pose): P2 { const j = sideOn(p), q = away(j.grip, j.blade, S.bat[9] - S.bat[5]); return [q[0] / PX, -q[1] / PX] }
 export function striker(c: Ctx, art: Puppets, p: Pose, { x, y, m, way = 1 }: Place, look = 1) {
-  const j = sideOn(p), im = art.side.near, old = art.man.near, k = m / PX
+  const j = sideOn(p), t = PARTS.man, k = m / PX
   const at = (img: CanvasImageSource, r: Row, from: P2, angle: number, sx = 1, sy = 1) => {
     c.save(); c.translate(from[0], from[1]); c.rotate(angle); c.scale(sx, sy); c.drawImage(img, r[0]!, r[1]!, r[2]!, r[3]!, -r[4]!, -r[5]!, r[2]!, r[3]!); c.restore()
   }
-  /** Drawn from joint to joint; a limb that points towards the viewer looks shorter. */
-  const bone = (img: CanvasImageSource, r: Row, a: P2, b: P2, sx = 1) => at(img, r, a, Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.atan2(r[7]! - r[5]!, (r[6]! - r[4]!) * sx), sx, Math.hypot(b[0] - a[0], b[1] - a[1]) / size(r))
-  const leg = (fx: number, fy: number, side: number) => {
-    const top = j.on(S.torso[4] + side * 37, S.torso[5] + 4), sole: P2 = [fx * PX, -fy * PX], ankle: P2 = [sole[0], sole[1] - 46], air = clamp(fy / 0.2)
-    const deep = clamp((0.96 - p.hip) / 0.16), knee: P2 = [lerp(top[0], ankle[0], 0.55) + side * (4 + 20 * deep), lerp(top[1], ankle[1], 0.5) - 4 * deep]
-    bone(im, S.thigh, top, knee, side * 0.84)
-    at(im, S.shoe, ankle, side * -0.06 * (1 - air) + air * 0.25, -side * 0.94, 0.9)
-    bone(im, S.pad, knee, [ankle[0], ankle[1] + 6], 0.98)
+  const bone = (img: CanvasImageSource, r: Row, a: P2, b: P2, sx = 1) => at(img, r, a, Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.atan2(r[7]! - r[5]!, (r[6]! - r[4]!) * sx), sx)
+  const thigh = size(t.thigh), shin = size(t.shin), high = size(t.foot)
+  const leg = (img: CanvasImageSource, fx: number, fy: number, side: number) => {
+    const top = j.on(S.torso[4] + side * 30, S.torso[5] - 2), l = bend(top, [fx * PX, -fy * PX - high], thigh, shin, 1)
+    at(img, t.foot, l.end, (Math.atan2(l.end[1] - l.mid[1], l.end[0] - l.mid[0]) - Math.PI / 2) * smooth(clamp(fy / 0.2)) * 0.8)
+    bone(img, t.shin, l.mid, l.end); bone(img, t.thigh, top, l.mid)
   }
-  const arm = (from: P2, to: P2, side: number) => bend(from, to, size(PARTS.man.upper), size(S.fore) * 0.92, side)
-  const lead = arm(j.front, j.grip, 1), rear = arm(j.back, j.low, -1), bat = () => at(im, S.bat, j.grip, j.blade - Math.PI / 2)
+  const arm = (from: P2, to: P2, side: number) => bend(from, to, size(t.upper), size(t.fore), side)
+  const lead = arm(j.front, j.grip, 1), rear = arm(j.back, j.low, -1), bat = () => at(art.side.near, S.bat, j.grip, j.blade - Math.PI / 2)
+  const near = art.man.near
+  const hold = () => { bat(); bone(near, t.fore, rear.mid, rear.end, 0.84); bone(near, t.fore, lead.mid, lead.end, -0.84) }
   c.save(); c.translate(x, y); c.scale(k * (Math.abs(way) < 0.12 ? 0.12 : way), k)
-  leg(p.f1x, p.f1y, -1); leg(p.f2x, p.f2y, 1)
-  const over = Math.cos(p.bat) < -0.4 // held high, the bat is behind the helmet
-  if (over) bat()
-  at(im, S.torso, j.hip, p.lean, 1, j.squat)
-  at(old, PARTS.man.head, j.neck, (p.lean * 0.5 + p.nod) * look, look, 1)
-  bone(old, PARTS.man.upper, j.back, rear.mid, -1); bone(old, PARTS.man.upper, j.front, lead.mid)
-  if (!over) bat()
-  bone(im, S.fore, rear.mid, rear.end); bone(im, S.fore, lead.mid, lead.end, -1)
+  // Hands and bat are in front of the batter, so behind the back we look at; only a full swing ends on our side.
+  const round = p.bat > 2.75 && p.bat < 4.6
+  if (!round) hold()
+  at(near, t.head, j.neck, (p.lean * 0.4 + p.nod) * look, look, 1)
+  leg(near, p.f2x, p.f2y, 1); leg(near, p.f1x, p.f1y, -1)
+  at(art.side.near, S.torso, j.hip, p.lean, SLIM, j.squat)
+  if (round) hold()
+  bone(near, t.upper, j.back, rear.mid, -0.9); bone(near, t.upper, j.front, lead.mid, 0.9)
   c.restore()
 }
 

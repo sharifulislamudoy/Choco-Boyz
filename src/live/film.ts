@@ -10,8 +10,8 @@ type Ctx = CanvasRenderingContext2D
 export type LiveArt = Puppets & { stadium: HTMLImageElement }
 const CAST: readonly Cast[] = ['man', 'side', 'field', 'umpire', 'duck']
 export async function loadLiveArt(): Promise<LiveArt> {
-  const p = await loadPictures([...CAST.map((n) => `rig2-${n}` as const), 'stadium'])
-  return { stadium: p.stadium, ...(Object.fromEntries(CAST.map((n) => [n, { near: shade(p[`rig2-${n}`], 0), far: shade(p[`rig2-${n}`], 0.34) }])) as Puppets) }
+  const p = await loadPictures([...CAST.map((n) => `rig3-${n}` as const), 'stadium'])
+  return { stadium: p.stadium, ...(Object.fromEntries(CAST.map((n) => [n, { near: shade(p[`rig3-${n}`], 0), far: shade(p[`rig3-${n}`], 0.34) }])) as Puppets) }
 }
 
 export type How = 'bowled' | 'caught' | 'returned' | 'struck' | 'stumped' | 'run_out' | 'other'
@@ -84,6 +84,9 @@ const UMPIRE = 2
 const EXIT = 2.8
 const ENTER = 4.6
 
+/** The films are drawn with the bowler on the right and shown the other way round, which makes everybody right-handed. Words are turned back. */
+function readable(c: Ctx, x: number, write: () => void) { c.save(); c.translate(x, 0); c.scale(-1, 1); write(); c.restore() }
+function mirrored(c: Ctx, w: number, shot: () => void) { c.save(); c.translate(w, 0); c.scale(-1, 1); shot(); c.restore() }
 interface Cam { x: number; y: number; zoom: number }
 interface View { c: Ctx; w: number; h: number; m: number; ground: number; horizon: number; cam: Cam; at: (x: number, y: number, s?: number) => [number, number] }
 function view(c: Ctx, w: number, h: number, cam: Cam): View {
@@ -190,7 +193,7 @@ function edge(v: View, art: LiveArt, joy: number, t: number) {
     c.fillStyle = '#f2b51d'; c.fillRect(bx, by - tall, w - bx + 9, tall * 0.07); c.fillRect(bx, by - tall * 0.07, w - bx + 9, tall * 0.07)
     c.font = `850 ${tall * 0.62}px 'Big Shoulders Variable', Impact, sans-serif`; c.textBaseline = 'middle'; c.textAlign = 'left'
     const sign = c.measureText('CHOCO BOYZ').width + tall * 0.6
-    for (let i = 0; bx + i * sign < w; i++) { c.fillStyle = i % 2 ? '#fff4d6' : '#f2b51d'; c.fillText('CHOCO BOYZ', bx + i * sign + tall * 0.3, by - tall * 0.48) }
+    for (let i = 0; bx + i * sign < w; i++) { c.fillStyle = i % 2 ? '#fff4d6' : '#f2b51d'; readable(c, bx + (i + 0.5) * sign, () => c.fillText('CHOCO BOYZ', -sign / 2 + tall * 0.3, by - tall * 0.48)) }
   }
   // Rope
   const near = Math.max(1.05, (h - v.horizon) / (v.ground - v.horizon) + 0.03)
@@ -241,13 +244,15 @@ function man(v: View, art: LiveArt, who: Who, p: Pose, x: number, o: { s?: numbe
 }
 
 /* Movements of the batter. Times count from the hit. */
-const GUARD: Pose = { hip: 0.82, lean: 0.17, nod: 0.04, f1x: -0.27, f1y: 0, f2x: 0.27, f2y: 0, h1x: -0.05, h1y: -0.54, h2x: 0, h2y: 0, bat: -0.4 }
-const LIFT: Partial<Pose> = { hip: 0.86, lean: 0.02, f2x: 0.36, f2y: 0.08, h1x: -0.24, h1y: -0.2, bat: -2.35 }
-const DOWN: Partial<Pose> = { hip: 0.82, lean: 0.12, f2x: 0.5, f2y: 0, h1x: -0.06, h1y: -0.34, bat: -1.15 }
-const MEETS: Partial<Pose> = { hip: 0.81, lean: 0.15, nod: 0.08, h1x: 0.24, h1y: -0.4, bat: 0.12 }
+const GUARD: Pose = { hip: 0.86, lean: 0.17, nod: -0.02, f1x: -0.28, f1y: 0, f2x: 0.24, f2y: 0, h1x: 0.1, h1y: -0.55, h2x: 0, h2y: 0, bat: -2.36 }
+/** Before that, the bat taps the ground behind the back foot. */
+const MARK: Pose = { ...GUARD, h1x: 0.04, h1y: -0.56, bat: -0.42 }
+const LIFT: Partial<Pose> = { hip: 0.87, lean: 0.08, f2x: 0.27, f2y: 0.08, h1x: -0.04, h1y: -0.3, bat: -2.62 }
+const DOWN: Partial<Pose> = { hip: 0.82, lean: 0.12, f2x: 0.31, f2y: 0, h1x: -0.02, h1y: -0.38, bat: -1.15 }
+const MEETS: Partial<Pose> = { hip: 0.81, lean: 0.15, nod: 0.08, h1x: 0.4, h1y: -0.44, bat: 0.12 }
 const hit = act(GUARD, [[-0.62, {}], [-0.3, LIFT], [-0.1, DOWN], [0, MEETS], [0.1, { hip: 0.84, lean: 0.06, nod: 0, h1x: 0.44, h1y: -0.1, bat: 1.6 }], [0.26, { hip: 0.89, lean: -0.06, nod: -0.1, f1x: -0.24, f1y: 0.03, h1x: 0.3, h1y: 0.24, bat: 3.1 }], [0.6, { lean: -0.08, nod: -0.16, h1x: 0.16, h1y: 0.2, bat: 4 }], [1.2, { hip: 0.93, lean: 0, nod: -0.1, f1y: 0, h1x: 0.14, h1y: 0.02, bat: 3.4 }]])
 const push = act(GUARD, [[-0.62, {}], [-0.3, { ...LIFT, bat: -1.5, h1y: -0.28 }], [-0.1, DOWN], [0, { ...MEETS, bat: 0.12 }], [0.18, { h1x: 0.38, h1y: -0.32, bat: 0.8 }], [0.5, { hip: 0.86, h1x: 0.3, bat: 0.4 }]])
-const block = act(GUARD, [[-0.62, {}], [-0.3, { ...LIFT, bat: -1.2, h1y: -0.3 }], [-0.06, { ...DOWN, bat: -0.3, h1x: 0.2 }], [0, { ...MEETS, h1x: 0.3, bat: -0.14 }], [0.5, { bat: -0.18 }], [1, { ...GUARD }]])
+const block = act(GUARD, [[-0.62, {}], [-0.3, { ...LIFT, bat: -1.2, h1y: -0.3 }], [-0.06, { ...DOWN, bat: -0.3, h1x: 0.2 }], [0, { ...MEETS, h1x: 0.42, bat: -0.1 }], [0.5, { bat: -0.18 }], [1, { ...GUARD }]])
 const miss = act(GUARD, [[-0.62, {}], [-0.3, LIFT], [-0.04, DOWN], [0.08, MEETS], [0.2, { hip: 0.84, lean: 0.08, h1x: 0.42, h1y: -0.12, bat: 1.5 }], [0.4, { h1x: 0.34, h1y: -0.04, bat: 2 }], [0.95, { hip: 0.91, lean: 0.06, nod: 0.3, h1x: 0.1, h1y: -0.5, bat: 0.25 }]])
 const leave = act(GUARD, [[-0.5, {}], [-0.2, { hip: 0.89, h1x: -0.08, h1y: -0.08, bat: -2.6 }], [0.4, { nod: 0.1 }], [0.9, GUARD]])
 const heave = act(GUARD, [[-0.62, {}], [-0.3, LIFT], [-0.1, DOWN], [0, MEETS], [0.12, { hip: 0.86, lean: 0, h1x: 0.36, h1y: 0.08, bat: 2.4 }], [0.3, { lean: -0.12, nod: 0.05, h1x: -0.2, h1y: -0.3, bat: 5.2 }], [0.7, { h1x: -0.18, h1y: -0.36, bat: 5.5 }], [1.1, { hip: 0.92, lean: 0.04, nod: 0.3, h1x: 0.02, h1y: -0.5, bat: 6.1 }]])
@@ -568,7 +573,7 @@ function shotExit(c: Ctx, art: LiveArt, w: number, h: number, t: number, clip: E
       const bw = c.measureText(word).width + f
       c.fillStyle = '#fff8e1'; c.beginPath(); c.roundRect(bx - bw / 2, by - f * 0.8, bw, f * 1.6, f * 0.45); c.fill()
       c.beginPath(); c.moveTo(bx + f * 0.1, by + f * 0.7); c.lineTo(bx + f * 0.7, by + f * 0.7); c.lineTo(bx + f * 0.6, by + f * 1.25); c.fill()
-      c.fillStyle = '#17130b'; c.fillText(word, bx, by + f * 0.05); c.restore()
+      c.fillStyle = '#17130b'; readable(c, bx, () => c.fillText(word, 0, by + f * 0.05)); c.restore()
     }
   } else man(v, art, 'batter', walk(t * 1.15), 0.95 + t * 1.15, { s: 1.06, holds: 'bat' })
   c.fillStyle = 'rgba(30,0,0,.14)'; c.fillRect(0, 0, w, h)
@@ -582,9 +587,9 @@ function crease(c: Ctx, art: LiveArt, w: number, h: number, cam: Cam) {
   const [px, py] = v.at(0, 0); shadow(c, px, py, 0.3 * v.m, 0.35); wicket(c, px, py, 0.72 * v.m, -1)
   return v
 }
-const guard = (tap: number, breath = 0): Pose => ({ ...GUARD, hip: GUARD.hip + breath * 0.006, lean: GUARD.lean + breath * 0.012, h1x: GUARD.h1x - tap * 0.02, h1y: GUARD.h1y + tap * 0.03, bat: GUARD.bat - tap * 0.3 })
+const guard = (tap: number, breath = 0): Pose => ({ ...GUARD, hip: GUARD.hip + breath * 0.006 - tap * 0.012, lean: GUARD.lean + breath * 0.012, h1y: GUARD.h1y + tap * 0.03 + breath * 0.004, bat: GUARD.bat - tap * 0.22 })
 const taps = (t: number, at: number) => Math.sin(Math.PI * seg(t, at, at + 0.25)) + Math.sin(Math.PI * seg(t, at + 0.35, at + 0.6))
-/** Between two balls: the batter taps the bat and looks up. */
+/** Between two balls: the batter waits with the bat up, and swings it a little. */
 function shotWait(c: Ctx, art: LiveArt, w: number, h: number, t: number) {
   const v = crease(c, art, w, h, WAIT)
   bats(v, art, { ...guard(taps(t % 3.4, 1.9), Math.sin(t * 2.1)), nod: GUARD.nod - 0.05 * Math.sin(t * 0.9) }, STANCE)
@@ -603,7 +608,8 @@ function shotEnter(c: Ctx, art: LiveArt, w: number, h: number, t: number) {
     man(v, art, 'batter', blend({ ...p, lean: 0.05, nod: -0.04 + 0.07 * Math.sin(t * 2.2) }, { ...STAND, bat: 0.05 }, smooth(seg(t, ARRIVES - 0.35, ARRIVES))), x, { way: LEFTWARDS * lerp(1, 0.5, seg(turn, -1, 0)), holds: 'bat' })
   } else {
     const d = t - ARRIVES, tall: Pose = { ...GUARD, hip: 0.95, lean: 0, nod: 0, f1x: -0.15, f2x: 0.15, h1y: -0.52, bat: -0.1 }
-    bats(v, art, blend(tall, guard(taps(d, 0.75)), smooth(seg(d, 0.1, 0.6))), STANCE, { way: lerp(0.45, 1, clamp(turn)) })
+    const k = taps(d, 0.5), mark: Pose = { ...MARK, h1y: MARK.h1y + k * 0.03, bat: MARK.bat - k * 0.28 }
+    bats(v, art, blend(blend(tall, mark, smooth(seg(d, 0.1, 0.5))), GUARD, smooth(seg(d, 1.15, 1.55))), STANCE, { way: lerp(0.45, 1, clamp(turn)) })
   }
   vignette(c, w, h, w / 2, h * 0.5)
 }
@@ -622,18 +628,18 @@ function wipe(c: Ctx, w: number, h: number, k: number) {
 /** Without a clip the batter waits for the next ball. A clip starts at -WIPE and is over at its length + WIPE. */
 export function drawLive(c: Ctx, art: LiveArt, w: number, h: number, clip: Clip | null, t = 0) {
   c.clearRect(0, 0, w, h)
-  if (!clip) return shotWait(c, art, w, h, t)
+  if (!clip) return mirrored(c, w, () => shotWait(c, art, w, h, t))
   const p = parts(clip)
-  if (t < 0 || t >= p.end) { shotWait(c, art, w, h, t - p.end); if (t >= 0 && entersAt(clip) !== null) return; return wipe(c, w, h, (t < 0 ? t : t - p.end) / WIPE) }
+  if (t < 0 || t >= p.end) { mirrored(c, w, () => shotWait(c, art, w, h, t - p.end)); if (t >= 0 && entersAt(clip) !== null) return; return wipe(c, w, h, (t < 0 ? t : t - p.end) / WIPE) }
   const shock = clip.kind === 'six' || clip.kind === 'four' ? HIT : clip.kind === 'out' && clip.how === 'bowled' ? HIT + 0.07 : NEVER
   const jolt = t < shock || t > shock + 0.4 ? 0 : (1 - (t - shock) / 0.4) ** 2 * h * 0.014
   c.save()
   if (jolt) { c.translate(w / 2 + Math.sin(t * 71) * jolt, h / 2 + Math.cos(t * 59) * jolt); const near = 1 + (jolt / h) * 3; c.scale(near, near); c.translate(-w / 2, -h / 2) }
-  if (t < p.play) shotPlay(c, art, w, h, t, clip)
-  else if (t < p.ran) shotRun(c, art, w, h, t - p.play, clip)
+  if (t < p.play) mirrored(c, w, () => shotPlay(c, art, w, h, t, clip))
+  else if (t < p.ran) mirrored(c, w, () => shotRun(c, art, w, h, t - p.play, clip))
   else if (t < p.sign) shotUmpire(c, art, w, h, t - p.ran, clip)
-  else if (clip.kind === 'out' && t < p.exit) shotExit(c, art, w, h, t - p.sign, clip)
-  else shotEnter(c, art, w, h, t - p.exit)
+  else if (clip.kind === 'out' && t < p.exit) mirrored(c, w, () => shotExit(c, art, w, h, t - p.sign, clip))
+  else mirrored(c, w, () => shotEnter(c, art, w, h, t - p.exit))
   c.restore()
   for (const cut of new Set([0, p.play, p.ran, p.sign, p.exit, ...(p.end > p.exit ? [] : [p.end])])) wipe(c, w, h, (t - cut) / WIPE)
 }
