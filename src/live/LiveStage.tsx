@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { BallRecord, Dismissal, MatchState } from '../engine'
 import { commentary } from '../lib/commentary'
 import type { Match } from '../lib/db'
-import { type Clip, drawLive, HIT, lengthOf, type LiveArt, loadLiveArt, type How } from './film'
+import { type Clip, drawLive, lengthOf, type LiveArt, loadLiveArt, type How, tellAt, WIPE } from './film'
 
 const HOW: Partial<Record<Dismissal, How>> = { bowled: 'bowled', caught: 'caught', caught_bowled: 'returned', lbw: 'struck', stumped: 'stumped', run_out: 'run_out', hit_wicket: 'other' }
 
@@ -53,8 +53,8 @@ export function LiveStage({ match, s, name, className = '' }: { match: Match; s:
     if (!on) return
     const still = matchMedia('(prefers-reduced-motion: reduce)').matches
     const el = canvas.current, c = el?.getContext('2d')
-    const length = show ? lengthOf(show.clip) : 0
-    let raf = 0, t = 0, before = 0, w = 0, h = 0
+    const length = show ? lengthOf(show.clip) + WIPE : Infinity
+    let raf = 0, t = show ? -WIPE : WIPE, before = 0, w = 0, h = 0, seen = true
     if (!el || !c || !art || still) {
       if (el && c && art) { fit(); drawLive(c, art, w, h, null) }
       const timer = show && setTimeout(() => setShow(null), 3500)
@@ -69,18 +69,21 @@ export function LiveStage({ match, s, name, className = '' }: { match: Match; s:
     const frame = (now: number) => {
       if (before) t += Math.min(0.06, (now - before) / 1000)
       before = now
-      if (!show || t >= length) { drawLive(c, art, w, h, null); if (show) setShow(null); return }
-      drawLive(c, art, w, h, show.clip, t)
+      if (t >= length) { setShow(null); return }
+      // Nothing is drawn for a stage that is scrolled away; the film itself goes on.
+      if (seen) drawLive(c, art, w, h, show?.clip ?? null, t)
       raf = requestAnimationFrame(frame)
     }
-    const watch = new ResizeObserver(() => { fit(); if (!show) drawLive(c, art, w, h, null) })
-    fit(); watch.observe(el)
+    const watch = new ResizeObserver(() => { fit(); drawLive(c, art, w, h, show?.clip ?? null, t) })
+    const eye = new IntersectionObserver(([x]) => { seen = x!.isIntersecting })
+    fit(); watch.observe(el); eye.observe(el)
     raf = requestAnimationFrame(frame)
-    return () => { cancelAnimationFrame(raf); watch.disconnect() }
+    return () => { cancelAnimationFrame(raf); watch.disconnect(); eye.disconnect() }
   }, [art, show, on])
 
   const line = useMemo(() => (last ? commentary(s, match.events, name).at(-1)?.overs.flatMap((o) => o.lines).findLast((l) => l.ball) : undefined), [last, s, match.events, name])
   if (!on) return null
+  const told = show && !matchMedia('(prefers-reduced-motion: reduce)').matches ? tellAt(show.clip) + WIPE : 0
   const duck = show?.clip.kind === 'out' && show.clip.duck
   return (
     <figure data-testid="live-stage" data-clip={show?.clip.kind ?? 'waiting'} className={`cut relative m-0 overflow-hidden border border-line bg-black ${className}`}>
@@ -88,11 +91,11 @@ export function LiveStage({ match, s, name, className = '' }: { match: Match; s:
       <span className="absolute left-2.5 top-2.5 flex items-center gap-1.5 bg-black/70 px-2 py-0.5 text-xs font-bold text-cream"><span aria-hidden className="size-2 animate-[pulse-op_1.2s_infinite] rounded-full bg-wicket" />Live</span>
       {show && line?.ball && (
         <p key={show.id} aria-hidden className="pointer-events-none absolute inset-x-0 top-[9%] text-center">
-          <span className={`title inline-block animate-[call-in_1.45s_both] text-[clamp(3rem,17vw,7rem)] leading-none ${COLOR[line.ball.tone]}`} style={{ animationDelay: `${HIT + 0.2}s`, WebkitTextStroke: '0.05em #000', paintOrder: 'stroke fill', filter: 'drop-shadow(0 3px 0 #000)' }}>{duck ? 'Duck!' : line.call}</span>
+          <span className={`title inline-block animate-[call-in_1.45s_both] text-[clamp(3rem,17vw,7rem)] leading-none ${COLOR[line.ball.tone]}`} style={{ animationDelay: `${told}s`, WebkitTextStroke: '0.05em #000', paintOrder: 'stroke fill', filter: 'drop-shadow(0 3px 0 #000)' }}>{duck ? 'Duck!' : line.call}</span>
         </p>
       )}
       <figcaption className="border-t border-line bg-pit px-3 py-2.5 text-sm font-semibold">
-        {line?.ball ? <span key={line.id} className={show ? 'block animate-[fade-late_.3s_both]' : 'block'} style={show ? { animationDelay: `${HIT + 0.2}s` } : undefined}><span className="num mr-2 text-gold">{line.ball.over}</span>{line.text}, <b className={COLOR[line.ball.tone]}>{line.call}</b>{line.detail && <span className="text-dim"> {line.detail}</span>}</span> : 'Waiting for the first ball'}
+        {line?.ball ? <span key={line.id} className={show ? 'block animate-[fade-late_.3s_both]' : 'block'} style={show ? { animationDelay: `${told}s` } : undefined}><span className="num mr-2 text-gold">{line.ball.over}</span>{line.text}, <b className={COLOR[line.ball.tone]}>{line.call}</b>{line.detail && <span className="text-dim"> {line.detail}</span>}</span> : 'Waiting for the first ball'}
       </figcaption>
     </figure>
   )

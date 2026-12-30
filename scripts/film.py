@@ -3,7 +3,8 @@
 python3 scripts/film.py <folder with the source pictures>
 
 Opening film: bowlA/bowlB and batA/batB are the left and right two thirds of a 750 x 500 pose sheet.
-Live animations: run0-2 and walk0-2 hold one batter each, duck0-3 one duck each (feet at the bottom).
+Live animations: puppet sheets with the loose body parts of one batter (man*) and one fielder (field*), the umpire
+with loose arms, and one duck. Each puppet becomes one picture, its joints are written to src/live/parts.ts.
 """
 import sys
 from pathlib import Path
@@ -44,46 +45,110 @@ for name, (sheet, x1, y1, x2, y2) in POSES.items():
     k = HEIGHT / 500
     save(im.crop([round(v * u) for v in (x1 - left, y1, x2 - left, y2)]).resize((round((x2 - x1) * k), round((y2 - y1) * k)), Image.LANCZOS), name)
 
-def stand(im, cell, scale, middle):
-    """Puts a figure into a square cell: feet on the bottom edge, `middle` (source x) in the centre."""
-    box = Image.fromarray(np.asarray(im)[..., 3] > 60).getbbox()
-    im = im.crop((0, 0, im.width, box[3])).resize((round(im.width * scale), round(box[3] * scale)), Image.LANCZOS)
-    left, top = round(middle * scale - cell / 2), im.height - cell
-    out = im.crop((left, top, left + cell, top + cell))
-    return out
+# --- Puppets of the live animations: every character is one drawing that bends at its joints. ---
+from PIL import ImageDraw
 
-def strip(cells):
-    out = Image.new('RGBA', (sum(c.width for c in cells), cells[0].height))
-    for i, c in enumerate(cells): out.paste(c, (i * c.width, 0))
-    return out
+def mask(size, poly, soft=1.2):
+    from PIL import ImageFilter
+    m = Image.new('L', size); ImageDraw.Draw(m).polygon(poly, fill=255)
+    return np.asarray(m.filter(ImageFilter.GaussianBlur(soft))) / 255
 
-def stride(im, s, hip=235, middle=268, bat=((205, 240), (262, 236), (290, 478), (242, 482))):
-    """The legs swing past each other: below the hip the picture closes towards the middle, the bat keeps its shape."""
-    from PIL import ImageDraw
-    a = np.asarray(im).astype(float); a[..., :3] *= a[..., 3:] / 255
-    foot = 535
-    out = a.copy()
-    xs = np.arange(a.shape[1])
-    lift = (1 - s) * 16
-    for y in range(a.shape[0]):
-        src_y = y if y < hip else hip + (y - hip) * (foot - hip) / (foot - hip + lift)
-        k = 1 - (1 - s) * np.clip((src_y - hip) / 110, 0, 1)
-        xx = middle + (xs - middle) / k
-        r0 = min(int(src_y), a.shape[0] - 2); f = src_y - r0
-        row = a[r0] * (1 - f) + a[r0 + 1] * f
-        out[y] = np.stack([np.interp(xx, xs, row[:, c], 0, 0) for c in range(4)], axis=1)
-    mask = Image.new('L', im.size); ImageDraw.Draw(mask).polygon([(x, y) for x, y in bat], fill=255)
-    m = (np.asarray(mask) > 0)[..., None] * a[..., 3:] / 255
-    out = a * (m > 0) + out * (1 - m)
-    out[..., :3] = np.where(out[..., 3:] > 0, out[..., :3] / np.maximum(out[..., 3:], 1) * 255, 0)
-    return Image.fromarray(out.clip(0, 255).round().astype('uint8'), 'RGBA')
+def part(sheet, box, joints, only=None, without=None, under=(), disc=None, tint=None):
+    """Cuts one body part. `under` paints hidden flesh below it, `disc` smooths over the drawn end of a limb."""
+    im = sheets.setdefault(sheet, None) or cut(sheet)
+    sheets[sheet] = im
+    a = np.asarray(im).astype(float).copy()
+    if only: a[..., 3] *= mask(im.size, only)
+    if without:
+        for w in without: a[..., 3] *= 1 - mask(im.size, w)
+    im2 = Image.fromarray(a.round().astype('uint8'), 'RGBA')
+    if tint: im2 = tint(im2)
+    if disc:
+        (x, y, r), at = disc
+        ImageDraw.Draw(im2).ellipse((x - r, y - r, x + r, y + r), fill=im2.getpixel(at)[:3] + (255,))
+    for poly, at in under:
+        low = Image.new('RGBA', im2.size); ImageDraw.Draw(low).polygon(poly, fill=im.getpixel(at)[:3] + (255,))
+        low.alpha_composite(im2); im2 = low
+    x1, y1, x2, y2 = box
+    return im2.crop(box), [(x - x1, y - y1) for x, y in joints]
 
-run = [stand(cut(f'run{i}'), 440, 0.86, m) for i, m in enumerate((280, 268, 268))]
-walk = cut('walk0')
-WALK = 8
-steps = [stand(stride(walk, 0.5 + 0.5 * abs(np.cos(np.pi * i / WALK))), 440, 0.82, 268) for i in range(WALK)]
-save(strip(run), 'batter-run')
-save(strip(steps), 'batter-walk')
-ducks = [stand(cut(f'duck{i}', r), 340, 0.92, m) for i, (r, m) in enumerate((((0, 395), 300), ((0, 395), 243), ((190, 600), 300), ((190, 600), 243)))]
-save(strip(ducks), 'duck')
+def white_legs(im):
+    """The keeper wears the same pads over white trousers."""
+    a = np.asarray(im).astype(float).copy(); c = a[..., :3]
+    leg = mask(im.size, [(400, 125), (505, 125), (497, 160), (478, 170), (458, 208), (449, 384), (400, 384)], 0.6)[..., None]
+    v, sat = c.max(-1), c.max(-1) - c.min(-1)
+    top = np.arange(a.shape[0])[:, None] < 160
+    cloth = ((sat < 30) & (v < 110)) | (top & (sat > 45) & (c[..., 1] < 190))
+    pale = np.where(cloth, 205 + np.minimum(v, 60) * 0.5, 0)[..., None] * [1, 0.99, 0.96]
+    c[:] = np.where(cloth[..., None], c * (1 - leg) + pale * leg, c)
+    return Image.fromarray(a.clip(0, 255).round().astype('uint8'), 'RGBA')
+
+def black_knee(im):
+    a = np.asarray(im).copy(); c = a[..., :3].astype(int)
+    m = np.zeros(a.shape[:2], bool); m[:160, :498] = (c[:160, :498, 0] - c[:160, :498, 2] > 45) & (c[:160, :498, 1] < 190)
+    a[m, :3] = (32, 31, 29)
+    return Image.fromarray(a, 'RGBA')
+
+def puppet(name, k, parts):
+    """All parts side by side in one picture. Table: x, y, w, h, then each joint, in source units."""
+    pad, x, cells, rows = 3, 3, [], {}
+    for key, (im, joints) in parts.items():
+        small = im.resize((round(im.width * k), round(im.height * k)), Image.LANCZOS)
+        cells.append((small, x)); rows[key] = [x, pad, small.width, small.height, *[round(v * k, 1) for j in joints for v in j]]
+        x += small.width + pad * 2
+    out = Image.new('RGBA', (x, max(c.height for c, _ in cells) + pad * 2))
+    for im, at in cells: out.paste(im, (at, pad))
+    save(out, f'rig-{name}')
+    return rows
+
+sheets = {}
+man_head = [(160, 0), (330, 0), (330, 128), (262, 128), (257, 138), (249, 133), (240, 122), (229, 113), (216, 106), (160, 104)]
+field_head = [(160, 0), (330, 0), (330, 141), (259, 141), (254, 147), (232, 135), (212, 125), (196, 121), (160, 121)]
+# The shoe is a part of its own, so that it can stand flat on the ground.
+SHIN = ((410, 134, 548, 405), [(474, 160), (449, 382)])
+shoe = [(400, 384), (447, 384), (450, 396), (462, 400), (485, 392), (487, 374), (560, 374), (560, 450), (400, 450)]
+field_shoe = [(400, 367), (497, 363), (497, 356), (580, 356), (580, 450), (400, 450)]
+man = {
+    'head': part('manT1', (165, 10, 325, 165), [(238, 118)], only=man_head, under=[([(219, 104), (263, 120), (257, 152), (228, 140)], (232, 104))]),
+    'torso': part('manT1', (165, 90, 292, 390), [(228, 358), (206, 160), (238, 118)], without=[man_head]),
+    'upper': part('manT1', (443, 120, 515, 338), [(479, 155), (481, 312)], disc=((481, 315, 13), (478, 290))),
+    'fore': part('manT2', (85, 135, 155, 355), [(119, 163), (119, 316)], disc=((119, 162, 17), (117, 200))),
+    'bat': part('manT2', (318, 248, 374, 444), [(345, 262), (345, 430)], only=[(338, 250), (352, 240), (354, 280), (376, 280), (376, 446), (316, 446), (316, 280), (334, 280)]),
+    'thigh': part('manB1', (176, 122, 277, 360), [(226, 160), (240, 334)]),
+    'shin': part('manB1', *SHIN, tint=black_knee, without=[shoe]),
+    'foot': part('manB1', (410, 352, 548, 440), [(449, 382), (449, 433)], only=shoe, under=[([(424, 358), (484, 358), (486, 392), (424, 392)], (440, 300))]),
+}
+field = {
+    'head': part('fieldT1', (165, 10, 308, 172), [(228, 130)], only=field_head, under=[([(204, 118), (258, 138), (250, 160), (214, 142)], (222, 118))]),
+    'torso': part('fieldT1', (165, 112, 306, 431), [(233, 392), (212, 200), (228, 130)], without=[field_head]),
+    'upper': part('fieldT1', (450, 94, 545, 358), [(497, 140), (490, 330)]),
+    'fore': part('fieldT2', (68, 94, 143, 414), [(101, 128), (108, 340)]),
+    'held': part('fieldT2', (297, 94, 380, 386), [(330, 128), (350, 352)]),
+    'thigh': part('fieldB1', (186, 128, 303, 405), [(244, 170), (246, 374)]),
+    'shin': part('fieldB1', (412, 113, 571, 376), [(472, 152), (464, 366)], without=[field_shoe]),
+    'foot': part('fieldB1', (412, 340, 571, 444), [(464, 366), (464, 436)], only=field_shoe, under=[([(436, 344), (482, 344), (486, 380), (434, 380)], (458, 375))]),
+    'pad': part('manB1', *SHIN, tint=white_legs, without=[shoe]),
+    'boot': part('manB1', (410, 352, 548, 440), [(449, 382), (449, 433)], only=shoe, under=[([(424, 358), (484, 358), (486, 392), (424, 392)], (430, 400))]),
+    'glove': part('manT2', (85, 135, 155, 355), [(119, 163), (119, 316)], disc=((119, 162, 17), (117, 200))),
+}
+ELBOW = 372
+def sleeve(x, hand):
+    """An umpire's arm in two pieces that overlap around the elbow."""
+    r = 35
+    ball = lambda up: [(x + r * np.cos(a), ELBOW + up * r * np.sin(a)) for a in np.linspace(0, np.pi, 24)]
+    high = [(x + 60, 150), (x + 60, ELBOW)] + ball(1) + [(x - 60, ELBOW), (x - 60, 150)]
+    low = [(x + 60, 700), (x + 60, ELBOW)] + ball(-1) + [(x - 60, ELBOW), (x - 60, 700)]
+    return part('umpire', (x - 48, 160, x + 48, ELBOW + 40), [(x, 205), (x, ELBOW)], only=high), part('umpire', (x - 48, ELBOW - 40, x + 48, 662), [(x, ELBOW), (x, 600)], only=low)
+(upper, open_), (_, point), (upper2, open2) = sleeve(674, 0), sleeve(991, 0), sleeve(1325, 0)
+umpire = {'body': part('umpire', (140, 5, 480, 998), [(309, 985), (207, 218), (413, 218)]), 'upper': upper, 'open': open_, 'point': point, 'upper2': upper2, 'open2': open2}
+back_leg = [(196, 296), (206, 304), (211, 312), (219, 315), (232, 330), (232, 385), (155, 385), (155, 318), (190, 306)]
+front_leg = [(337, 328), (346, 326), (354, 321), (360, 317), (366, 322), (378, 338), (445, 330), (445, 385), (352, 385), (352, 350), (338, 338)]
+duck = {
+    'body': part('duck0', (150, 0, 470, 335), [(290, 372)], without=[back_leg, front_leg]),
+    'leg': part('duck0', (330, 296, 442, 380), [(352, 304), (368, 371)], only=front_leg, under=[([(343, 298), (359, 298), (361, 326), (347, 332)], (356, 335))]),
+}
+table = {'man': puppet('man', 0.72, man), 'field': puppet('field', 0.66, field), 'umpire': puppet('umpire', 0.6, umpire), 'duck': puppet('duck', 0.8, duck)}
+rows = ''.join(f"  {n}: {{\n" + ''.join(f"    {k}: {v},\n" for k, v in t.items()) + '  },\n' for n, t in table.items())
+(Path(__file__).parent.parent / 'src/live/parts.ts').write_text(
+    '/** Written by scripts/film.py: x, y, width, height in the picture, then the joints of each part. */\nexport const PARTS = {\n' + rows + '} as const\n')
 print({p.name: f'{p.stat().st_size // 1024} KB' for p in sorted(OUT.glob('*.webp'))})
