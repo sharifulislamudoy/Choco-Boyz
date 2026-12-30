@@ -95,10 +95,9 @@ const KIT = {
   fielder: { sheet: 'field', shin: 'shin', foot: 'foot', fore: 'fore' },
   keeper: { sheet: 'field', shin: 'pad', foot: 'boot', fore: 'glove' },
 } as const
-const BAT = [1.25, 1.75] as const
 
 /** All joints of a pose, in drawing pixels, down positive. */
-function joints(who: Who, p: Pose, bat: boolean) {
+function joints(who: Who, p: Pose) {
   const kit = KIT[who], t = PARTS[kit.sheet] as Record<string, Row>
   const hip: P2 = [0, -p.hip * PX], torso = t.torso!, cos = Math.cos(p.lean), sin = Math.sin(p.lean)
   const on = (x: number, y: number): P2 => { const dx = x - torso[4]!, dy = y - torso[5]!; return [hip[0] + dx * cos - dy * sin, hip[1] + dx * sin + dy * cos] }
@@ -113,18 +112,16 @@ function joints(who: Who, p: Pose, bat: boolean) {
     return { ...free, tilt: slope * smooth(clamp(y / 0.2)) * 0.8 }
   }
   const near = arm(p.h1x, p.h1y), far = arm(p.h2x, p.h2y, 10)
-  const blade = Math.PI / 2 - p.bat
-  return { kit, t, hip, neck, near, far, leg1: step(p.f1x, p.f1y), leg2: step(p.f2x, p.f2y), blade, middle: bat ? away(near.end, blade, 0.55 * PX) : near.end }
+  return { kit, t, hip, neck, near, far, leg1: step(p.f1x, p.f1y), leg2: step(p.f2x, p.f2y), blade: Math.PI / 2 - p.bat }
 }
-/** Where the near hand, or the middle of the blade, is: metres forwards and up from the root. */
-export function handOf(who: Who, p: Pose): P2 { const j = joints(who, p, false); return [j.near.end[0] / PX, -j.near.end[1] / PX] }
-export function bladeOf(p: Pose): P2 { const j = joints('batter', p, true); return [j.middle[0] / PX, -j.middle[1] / PX] }
+/** Where the near hand is: metres forwards and up from the root. */
+export function handOf(who: Who, p: Pose): P2 { const j = joints(who, p); return [j.near.end[0] / PX, -j.near.end[1] / PX] }
 
 export interface Place { x: number; y: number; /** Pixels per metre. */ m: number; /** 1 looks right, -1 left; in between while turning. */ way?: number; turn?: number }
 export function player(c: Ctx, art: Puppets, who: Who, p: Pose, { x, y, m, way = 1, turn = 0 }: Place, holds: 'bat' | 'ball' | null = null) {
-  const j = joints(who, p, holds === 'bat'), { t, kit } = j, img = art[kit.sheet]
-  const at = (im: CanvasImageSource, r: Row, from: P2, angle: number, sx = 1, sy = 1) => {
-    c.save(); c.translate(from[0], from[1]); c.rotate(angle); if (sx !== 1 || sy !== 1) c.scale(sx, sy)
+  const j = joints(who, p), { t, kit } = j, img = art[kit.sheet]
+  const at = (im: CanvasImageSource, r: Row, from: P2, angle: number) => {
+    c.save(); c.translate(from[0], from[1]); c.rotate(angle)
     c.drawImage(im, r[0]!, r[1]!, r[2]!, r[3]!, -r[4]!, -r[5]!, r[2]!, r[3]!); c.restore()
   }
   const bone = (im: CanvasImageSource, r: Row, a: P2, b: P2) => at(im, r, a, Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.atan2(r[7]! - r[5]!, r[6]! - r[4]!))
@@ -140,27 +137,148 @@ export function player(c: Ctx, art: Puppets, who: Who, p: Pose, { x, y, m, way =
   limb(img.far, j.leg2); limb(img.near, j.leg1)
   at(img.near, t.head!, j.neck, p.lean + p.nod)
   at(img.near, t.torso!, j.hip, p.lean)
-  if (holds === 'bat') { const r = PARTS.man.bat; at(img.near, r, j.near.end, j.blade - Math.PI / 2, ...BAT) }
+  if (holds === 'bat') { const r = PARTS.side.bat; at(art.side.near, [r[0], r[1], r[2], r[3], r[4], (r[5] + r[7]) / 2], j.near.end, j.blade - Math.PI / 2) }
   bone(img.near, t.upper!, j.near.from, j.near.mid)
   bone(img.near, holds === 'ball' ? PARTS.field.held : t[kit.fore]!, j.near.mid, j.near.end)
   c.restore()
 }
 
+/* The batter while batting: side-on, chest to the viewer, both hands on the bat. Foot 1 is the back one, hand 1 the grip. */
+const S = PARTS.side
+function sideOn(p: Pose) {
+  const t = S.torso, cos = Math.cos(p.lean), sin = Math.sin(p.lean), hip: P2 = [0, -p.hip * PX]
+  // Knees bent, the upper body comes forward, towards the viewer.
+  const squat = lerp(0.86, 1, clamp((p.hip - 0.8) / 0.14))
+  const on = (x: number, y: number): P2 => { const dx = x - t[4], dy = (y - t[5]) * squat; return [hip[0] + dx * cos - dy * sin, hip[1] + dx * sin + dy * cos] }
+  const back = on(t[6], t[7]), front = on(t[8], t[9]), neck = on(t[10], t[11])
+  const grip: P2 = [(back[0] + front[0]) / 2 + p.h1x * PX, (back[1] + front[1]) / 2 - p.h1y * PX], blade = Math.PI / 2 - p.bat
+  const low = away(grip, blade, S.bat[7] - S.bat[5])
+  return { squat, hip, on, back, front, neck, grip, low, blade }
+}
+/** The middle of the blade: metres forwards and up from the root. */
+export function bladeOf(p: Pose): P2 { const j = sideOn(p), q = away(j.grip, j.blade, S.bat[9] - S.bat[5]); return [q[0] / PX, -q[1] / PX] }
+export function striker(c: Ctx, art: Puppets, p: Pose, { x, y, m, way = 1 }: Place, look = 1) {
+  const j = sideOn(p), im = art.side.near, old = art.man.near, k = m / PX
+  const at = (img: CanvasImageSource, r: Row, from: P2, angle: number, sx = 1, sy = 1) => {
+    c.save(); c.translate(from[0], from[1]); c.rotate(angle); c.scale(sx, sy); c.drawImage(img, r[0]!, r[1]!, r[2]!, r[3]!, -r[4]!, -r[5]!, r[2]!, r[3]!); c.restore()
+  }
+  /** Drawn from joint to joint; a limb that points towards the viewer looks shorter. */
+  const bone = (img: CanvasImageSource, r: Row, a: P2, b: P2, sx = 1) => at(img, r, a, Math.atan2(b[1] - a[1], b[0] - a[0]) - Math.atan2(r[7]! - r[5]!, (r[6]! - r[4]!) * sx), sx, Math.hypot(b[0] - a[0], b[1] - a[1]) / size(r))
+  const leg = (fx: number, fy: number, side: number) => {
+    const top = j.on(S.torso[4] + side * 37, S.torso[5] + 4), sole: P2 = [fx * PX, -fy * PX], ankle: P2 = [sole[0], sole[1] - 46], air = clamp(fy / 0.2)
+    const deep = clamp((0.96 - p.hip) / 0.16), knee: P2 = [lerp(top[0], ankle[0], 0.55) + side * (4 + 20 * deep), lerp(top[1], ankle[1], 0.5) - 4 * deep]
+    bone(im, S.thigh, top, knee, side * 0.84)
+    at(im, S.shoe, ankle, side * -0.06 * (1 - air) + air * 0.25, -side * 0.94, 0.9)
+    bone(im, S.pad, knee, [ankle[0], ankle[1] + 6], 0.98)
+  }
+  const arm = (from: P2, to: P2, side: number) => bend(from, to, size(PARTS.man.upper), size(S.fore) * 0.92, side)
+  const lead = arm(j.front, j.grip, 1), rear = arm(j.back, j.low, -1), bat = () => at(im, S.bat, j.grip, j.blade - Math.PI / 2)
+  c.save(); c.translate(x, y); c.scale(k * (Math.abs(way) < 0.12 ? 0.12 : way), k)
+  leg(p.f1x, p.f1y, -1); leg(p.f2x, p.f2y, 1)
+  const over = Math.cos(p.bat) < -0.4 // held high, the bat is behind the helmet
+  if (over) bat()
+  at(im, S.torso, j.hip, p.lean, 1, j.squat)
+  at(old, PARTS.man.head, j.neck, (p.lean * 0.5 + p.nod) * look, look, 1)
+  bone(old, PARTS.man.upper, j.back, rear.mid, -1); bone(old, PARTS.man.upper, j.front, lead.mid)
+  if (!over) bat()
+  bone(im, S.fore, rear.mid, rear.end); bone(im, S.fore, lead.mid, lead.end, -1)
+  c.restore()
+}
+
+/** A hand with real joints. `curl` 0 is a straight finger, 1 a closed one: index to little finger. `turn` 0 shows the palm, a quarter turn the thumb's side. */
+export interface Hand { curl: readonly [number, number, number, number]; thumb: number; spread: number; turn: number }
+const FINGERS = [
+  { x: 0.031, y: 0.094, r: 0.0105, long: [0.046, 0.028, 0.021] }, { x: 0.0105, y: 0.099, r: 0.011, long: [0.051, 0.032, 0.022] },
+  { x: -0.0105, y: 0.095, r: 0.0105, long: [0.047, 0.03, 0.022] }, { x: -0.03, y: 0.086, r: 0.009, long: [0.036, 0.022, 0.019] },
+] as const
+type P3 = readonly [number, number, number]
+const mix3 = (a: P3, b: P3, k: number): P3 => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)]
+const INK = '#3a2318', FLESH = '#f1c294', DUSK = '#d79f70'
+/** Drawn from the wrist along +y, for the arm on the viewer's left. `unit` is pixels per metre. */
+function hand(c: Ctx, unit: number, h: Hand) {
+  const cos = Math.cos(h.turn), sin = Math.sin(h.turn), ink = 0.0021 * unit
+  // Across (thumb side positive), along the fingers, out of the palm.
+  const at = ([a, b, n]: P3): P3 => [(-a * cos + n * sin) * unit, b * unit, (a * sin + n * cos) * unit]
+  /** Rounded bones, one outline around all of them. */
+  const shape = (pts: readonly P3[], radii: readonly number[], shade: boolean) => {
+    const q = pts.map(at), r = radii.map((v) => v * unit)
+    const pass = (grow: number, color: string, dx = 0) => {
+      c.fillStyle = color
+      for (let i = 0; i < q.length; i++) {
+        const a = q[i]!, ra = Math.max(0.1, r[i]! + grow)
+        c.beginPath(); c.arc(a[0] + dx, a[1], ra, 0, 7); c.fill()
+        const b = q[i + 1]
+        if (!b) continue
+        const rb = Math.max(0.1, r[i + 1]! + grow), d = Math.hypot(b[0] - a[0], b[1] - a[1])
+        if (d < 0.01) continue
+        const nx = -(b[1] - a[1]) / d, ny = (b[0] - a[0]) / d
+        c.beginPath(); c.moveTo(a[0] + dx + nx * ra, a[1] + ny * ra); c.lineTo(b[0] + dx + nx * rb, b[1] + ny * rb); c.lineTo(b[0] + dx - nx * rb, b[1] - ny * rb); c.lineTo(a[0] + dx - nx * ra, a[1] - ny * ra); c.fill()
+      }
+    }
+    pass(ink, INK); pass(0, shade ? DUSK : FLESH)
+    if (shade) pass(-0.0022 * unit, FLESH, -0.0016 * unit)
+    return q
+  }
+  const jobs: { z: number; draw: () => void }[] = []
+  // Palm: the bones of the hand side by side, then the ball of the thumb.
+  jobs.push({ z: 0, draw: () => {
+    const bones: [P3, P3][] = FINGERS.map((f) => [[f.x * 0.62, 0.012, 0], [f.x, f.y - 0.006, 0]])
+    for (const [grow, color] of [[ink, INK], [0, FLESH]] as const) for (const [a, b] of [...[-0.015, 0, 0.015].map((x): [P3, P3] => [[x, -0.04, 0], [x * 1.1, 0.02, 0]]), ...bones]) {
+      const p = at(a), q = at(b); c.lineCap = 'round'; c.lineWidth = 0.027 * unit + grow * 2; c.strokeStyle = color; c.beginPath(); c.moveTo(p[0], p[1]); c.lineTo(q[0], q[1]); c.stroke()
+    }
+    if (cos > 0.35) {
+      c.strokeStyle = 'rgba(120,70,40,.75)'; c.lineWidth = ink * 0.7
+      const crease = (a: P3, m: P3, b: P3) => { const [p, q, r] = [at(a), at(m), at(b)]; c.beginPath(); c.moveTo(p[0], p[1]); c.quadraticCurveTo(q[0], q[1], r[0], r[1]); c.stroke() }
+      crease([0.036, 0.066, 0], [0.004, 0.06, 0], [0.006, 0.014, 0]); crease([0.03, 0.074, 0], [0, 0.06, 0], [-0.034, 0.058, 0])
+    }
+  } })
+  FINGERS.forEach((f, i) => {
+    const bent = h.curl[i]!, side = (1.4 - i) * 0.09 * h.spread * (1 - bent)
+    const pts: P3[] = [[f.x, f.y - 0.012, 0]], turns = [bent * 1.4, bent * 1.75, bent * 1.05]
+    let sum = 0, p = pts[0]!
+    f.long.forEach((long, n) => { sum += turns[n]!; const l = long + (n ? 0 : 0.012); p = [p[0] + Math.sin(side) * l * Math.cos(sum), p[1] + Math.cos(side) * Math.cos(sum) * l, p[2] + Math.sin(sum) * l]; pts.push(p) })
+    const radii = [f.r * 1.08, f.r * 1.04, f.r * 0.95, f.r * 0.8]
+    const depth = (list: readonly P3[]) => list.reduce((s, q) => s + at(q)[2], 0) / list.length
+    // A folded finger shows its first bone behind the two that lie on the palm.
+    const cuts: [number, number][] = bent > 0.45 ? [[0, 1], [1, 3]] : [[0, 3]]
+    for (const [a, b] of cuts) {
+      const list = pts.slice(a, b + 1)
+      jobs.push({ z: depth(list) + 0.01 * unit * (a + 1) + (sin > 0.5 ? 0 : 0.0001 * i), draw: () => {
+        const q = shape(list, radii.slice(a, b + 1), true)
+        if (cuts.length > 1) return
+        // Creases of the joints
+        c.strokeStyle = 'rgba(120,70,40,.7)'; c.lineWidth = ink * 0.6
+        for (const n of [1, 2]) { const w = radii[n]! * unit * 0.6; c.beginPath(); c.moveTo(q[n]![0] - w, q[n]![1]); c.quadraticCurveTo(q[n]![0], q[n]![1] + w * 0.35, q[n]![0] + w, q[n]![1]); c.stroke() }
+      } })
+    }
+  })
+  const open: P3[] = [[0.02, 0.018, 0.004], [0.043, 0.047, 0.012], [0.057, 0.08, 0.014], [0.063, 0.105, 0.013]]
+  const shut: P3[] = [[0.02, 0.02, 0.01], [0.043, 0.052, 0.022], [0.027, 0.078, 0.045], [-0.006, 0.076, 0.052]]
+  const pts = open.map((a, i) => mix3(a, shut[i]!, h.thumb))
+  jobs.push({ z: pts.reduce((s, q) => s + at(q)[2], 0) / 4 + 0.07 * unit * h.thumb + 0.012 * unit, draw: () => {
+    shape(pts, [0.0165, 0.0145, 0.0118, 0.009], true)
+    // The ball of the thumb belongs to the palm.
+    if (cos > 0.35) { const a = at([0.012, 0.022, 0]); c.fillStyle = FLESH; c.beginPath(); c.arc(a[0], a[1], 0.0165 * unit, 0, 7); c.fill() }
+  } })
+  jobs.sort((a, b) => a.z - b.z).forEach((x) => x.draw())
+}
+
 /** The umpire looks at the viewer. Angles in radians away from the body, 0 hanging down; `fore` bends the elbow further. */
-export interface Signal { left: number; leftFore: number; right: number; rightFore: number; finger: boolean; nod: number }
+export interface Signal { left: number; leftFore: number; leftHand: Hand; right: number; rightFore: number; rightHand: Hand; nod: number }
 export function umpire(c: Ctx, art: Puppets, x: number, y: number, tall: number, s: Signal) {
   const im = art.umpire.near, t = PARTS.umpire, k = tall / t.body[3]
-  const arm = (upper: Row, fore: Row, px: number, py: number, a: number, b: number) => {
+  const arm = (upper: Row, fore: Row, px: number, py: number, a: number, b: number, h: Hand, way: number) => {
     const long = upper[7]! - upper[5]!
     c.save(); c.translate(px - t.body[4], py - t.body[5]); c.rotate(a)
     c.drawImage(im, upper[0]!, upper[1]!, upper[2]!, upper[3]!, -upper[4]!, -upper[5]!, upper[2]!, upper[3]!)
     c.translate(0, long); c.rotate(b)
+    c.save(); c.translate(0, fore[7]! - fore[5]! + 9); c.scale(way, 1); hand(c, 395, h); c.restore()
     c.drawImage(im, fore[0]!, fore[1]!, fore[2]!, fore[3]!, -fore[4]!, -fore[5]!, fore[2]!, fore[3]!); c.restore()
   }
   c.save(); c.translate(x, y); c.scale(k, k * (1 - s.nod * 0.012))
   c.drawImage(im, t.body[0], t.body[1], t.body[2], t.body[3], -t.body[4], -t.body[5], t.body[2], t.body[3])
-  arm(t.upper, s.finger ? t.point : t.open, t.body[6], t.body[7], s.left, s.leftFore)
-  arm(t.upper2, t.open2, t.body[8], t.body[9], -s.right, -s.rightFore)
+  arm(t.upper, t.fore, t.body[6], t.body[7], s.left, s.leftFore, s.leftHand, 1)
+  arm(t.upper2, t.fore2, t.body[8], t.body[9], -s.right, -s.rightFore, s.rightHand, -1)
   c.restore()
 }
 

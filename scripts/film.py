@@ -3,7 +3,7 @@
 python3 scripts/film.py <folder with the source pictures>
 
 Opening film: bowlA/bowlB and batA/batB are the left and right two thirds of a 750 x 500 pose sheet.
-Live animations: puppet sheets with the loose body parts of one batter (man*) and one fielder (field*), the umpire
+Live animations: puppet sheets with the loose body parts of one batter (man* in profile, side for batting) and one fielder (field*), the umpire
 with loose arms, and one duck. Each puppet becomes one picture, its joints are written to src/live/parts.ts.
 """
 import sys
@@ -98,7 +98,7 @@ def puppet(name, k, parts):
         x += small.width + pad * 2
     out = Image.new('RGBA', (x, max(c.height for c, _ in cells) + pad * 2))
     for im, at in cells: out.paste(im, (at, pad))
-    save(out, f'rig-{name}')
+    save(out, f'rig2-{name}')  # a new number whenever parts move: phones keep the old picture for a while
     return rows
 
 sheets = {}
@@ -113,7 +113,6 @@ man = {
     'torso': part('manT1', (165, 90, 292, 390), [(228, 358), (206, 160), (238, 118)], without=[man_head]),
     'upper': part('manT1', (443, 120, 515, 338), [(479, 155), (481, 312)], disc=((481, 315, 13), (478, 290))),
     'fore': part('manT2', (85, 135, 155, 355), [(119, 163), (119, 316)], disc=((119, 162, 17), (117, 200))),
-    'bat': part('manT2', (318, 248, 374, 444), [(345, 262), (345, 430)], only=[(338, 250), (352, 240), (354, 280), (376, 280), (376, 446), (316, 446), (316, 280), (334, 280)]),
     'thigh': part('manB1', (176, 122, 277, 360), [(226, 160), (240, 334)]),
     'shin': part('manB1', *SHIN, tint=black_knee, without=[shoe]),
     'foot': part('manB1', (410, 352, 548, 440), [(449, 382), (449, 433)], only=shoe, under=[([(424, 358), (484, 358), (486, 392), (424, 392)], (440, 300))]),
@@ -131,23 +130,34 @@ field = {
     'boot': part('manB1', (410, 352, 548, 440), [(449, 382), (449, 433)], only=shoe, under=[([(424, 358), (484, 358), (486, 392), (424, 392)], (430, 400))]),
     'glove': part('manT2', (85, 135, 155, 355), [(119, 163), (119, 316)], disc=((119, 162, 17), (117, 200))),
 }
+# The batter side-on, chest to the viewer: drawn on a transparent sheet.
+sheets['side'] = Image.open(SRC / 'side.png').convert('RGBA')
+side = {
+    'torso': part('side', (30, 153, 321, 599), [(177, 528), (82, 240), (272, 246), (176, 196)]),
+    'thigh': part('side', (358, 247, 518, 593), [(436, 290), (456, 556)]),
+    'pad': part('side', (569, 267, 711, 630), [(640, 352), (640, 612)]),
+    'shoe': part('side', (761, 500, 873, 648), [(827, 530), (815, 634)]),
+    'fore': part('side', (951, 277, 1068, 614), [(1015, 306), (1009, 556)], only=[(940, 330), (1080, 330), (1080, 630), (940, 630)], disc=((1014, 322, 33), (1012, 345))),
+    'bat': part('side', (1143, 56, 1233, 655), [(1188, 118), (1188, 204), (1188, 520), (1188, 648)]),
+}
 ELBOW = 372
-def sleeve(x, hand):
-    """An umpire's arm in two pieces that overlap around the elbow."""
+CUFF = 537
+def sleeve(x):
+    """An umpire's arm in two pieces that overlap around the elbow; the hand is drawn by the app."""
     r = 35
     ball = lambda up: [(x + r * np.cos(a), ELBOW + up * r * np.sin(a)) for a in np.linspace(0, np.pi, 24)]
     high = [(x + 60, 150), (x + 60, ELBOW)] + ball(1) + [(x - 60, ELBOW), (x - 60, 150)]
     low = [(x + 60, 700), (x + 60, ELBOW)] + ball(-1) + [(x - 60, ELBOW), (x - 60, 700)]
-    return part('umpire', (x - 48, 160, x + 48, ELBOW + 40), [(x, 205), (x, ELBOW)], only=high), part('umpire', (x - 48, ELBOW - 40, x + 48, 662), [(x, ELBOW), (x, 600)], only=low)
-(upper, open_), (_, point), (upper2, open2) = sleeve(674, 0), sleeve(991, 0), sleeve(1325, 0)
-umpire = {'body': part('umpire', (140, 5, 480, 998), [(309, 985), (207, 218), (413, 218)]), 'upper': upper, 'open': open_, 'point': point, 'upper2': upper2, 'open2': open2}
+    return part('umpire', (x - 48, 160, x + 48, ELBOW + 40), [(x, 205), (x, ELBOW)], only=high), part('umpire', (x - 48, ELBOW - 40, x + 48, CUFF), [(x, ELBOW), (x, CUFF - 6)], only=low)
+(upper, fore), (upper2, fore2) = sleeve(674), sleeve(1325)
+umpire = {'body': part('umpire', (140, 5, 480, 998), [(309, 985), (207, 218), (413, 218)]), 'upper': upper, 'fore': fore, 'upper2': upper2, 'fore2': fore2}
 back_leg = [(196, 296), (206, 304), (211, 312), (219, 315), (232, 330), (232, 385), (155, 385), (155, 318), (190, 306)]
 front_leg = [(337, 328), (346, 326), (354, 321), (360, 317), (366, 322), (378, 338), (445, 330), (445, 385), (352, 385), (352, 350), (338, 338)]
 duck = {
     'body': part('duck0', (150, 0, 470, 335), [(290, 372)], without=[back_leg, front_leg]),
     'leg': part('duck0', (330, 296, 442, 380), [(352, 304), (368, 371)], only=front_leg, under=[([(343, 298), (359, 298), (361, 326), (347, 332)], (356, 335))]),
 }
-table = {'man': puppet('man', 0.72, man), 'field': puppet('field', 0.66, field), 'umpire': puppet('umpire', 0.6, umpire), 'duck': puppet('duck', 0.8, duck)}
+table = {'man': puppet('man', 0.72, man), 'side': puppet('side', 0.5, side), 'field': puppet('field', 0.66, field), 'umpire': puppet('umpire', 0.6, umpire), 'duck': puppet('duck', 0.8, duck)}
 rows = ''.join(f"  {n}: {{\n" + ''.join(f"    {k}: {v},\n" for k, v in t.items()) + '  },\n' for n, t in table.items())
 (Path(__file__).parent.parent / 'src/live/parts.ts').write_text(
     '/** Written by scripts/film.py: x, y, width, height in the picture, then the joints of each part. */\nexport const PARTS = {\n' + rows + '} as const\n')

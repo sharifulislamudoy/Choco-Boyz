@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { type Clip, drawLive, HIT, type How, lengthOf, type LiveArt, tellAt, WIPE } from './film'
+import { type Clip, drawLive, entersAt, HIT, type How, lengthOf, type LiveArt, tellAt, WIPE } from './film'
 
 const HOWS: How[] = ['bowled', 'caught', 'returned', 'struck', 'stumped', 'run_out', 'other']
 const CLIPS: Clip[] = [
   { kind: 'dot' }, { kind: 'wide' }, { kind: 'four' }, { kind: 'six' }, { kind: 'runs', runs: 1 }, { kind: 'runs', runs: 3 },
-  ...HOWS.flatMap((how) => [{ kind: 'out', how, duck: false }, { kind: 'out', how, duck: true }] as const),
+  ...HOWS.flatMap((how) => [{ kind: 'out', how, duck: false }, { kind: 'out', how, duck: true, next: true }] as const),
 ]
 /** A canvas that only checks that every number it gets is a real one. */
 function paper() {
@@ -23,7 +23,7 @@ function paper() {
   return { c: c as unknown as CanvasRenderingContext2D, drawn: () => drawn }
 }
 const im = {} as HTMLImageElement, both = { near: im, far: im }
-const art = { stadium: im, man: both, field: both, umpire: both, duck: both } as LiveArt
+const art = { stadium: im, man: both, side: both, field: both, umpire: both, duck: both } as LiveArt
 
 describe('live films', () => {
   it.each(CLIPS.map((x) => [JSON.stringify(x), x] as const))('%s draws at every moment', (_, clip) => {
@@ -37,5 +37,11 @@ describe('live films', () => {
   it.each(CLIPS.map((x) => [JSON.stringify(x), x] as const))('%s tells its result after the hit and before the end', (_, clip) => {
     expect(tellAt(clip)).toBeGreaterThan(HIT)
     expect(tellAt(clip)).toBeLessThan(lengthOf(clip))
+  })
+  it('brings the next batter in only when there is one', () => {
+    const out = { kind: 'out', how: 'bowled', duck: false } as const
+    expect(entersAt(out)).toBeNull()
+    expect(entersAt({ ...out, next: true })).toBe(lengthOf(out))
+    expect(lengthOf({ ...out, next: true })).toBeGreaterThan(lengthOf(out))
   })
 })

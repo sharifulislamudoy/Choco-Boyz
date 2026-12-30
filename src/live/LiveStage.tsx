@@ -2,14 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import type { BallRecord, Dismissal, MatchState } from '../engine'
 import { commentary } from '../lib/commentary'
 import type { Match } from '../lib/db'
-import { type Clip, drawLive, lengthOf, type LiveArt, loadLiveArt, type How, tellAt, WIPE } from './film'
+import { type Clip, drawLive, entersAt, lengthOf, type LiveArt, loadLiveArt, type How, tellAt, WIPE } from './film'
 
 const HOW: Partial<Record<Dismissal, How>> = { bowled: 'bowled', caught: 'caught', caught_bowled: 'returned', lbw: 'struck', stumped: 'stumped', run_out: 'run_out', hit_wicket: 'other' }
 
 export function clipOf(s: MatchState, match: Match, b: BallRecord): Clip {
   if (b.wicket) {
-    const card = s.innings.flatMap((i) => (i.overs.some((o) => o.balls.includes(b)) ? i.batters : [])).find((x) => x.id === b.wicket!.out)
-    return { kind: 'out', how: HOW[b.wicket.kind] ?? 'struck', duck: card?.runs === 0 }
+    const inn = s.innings.find((i) => i.overs.some((o) => o.balls.includes(b)))
+    // Nobody comes in after the last wicket or the last ball, or when the last batter goes on alone.
+    const next = !!inn && !inn.closed && (s.phase === 'new_batter' || !!(inn.striker && inn.nonStriker))
+    return { kind: 'out', how: HOW[b.wicket.kind] ?? 'struck', duck: inn?.batters.find((x) => x.id === b.wicket!.out)?.runs === 0, next }
   }
   const e = match.events.find((x) => x.id === b.eventId)
   if (e?.type !== 'ball') return { kind: 'dot' }
@@ -83,7 +85,14 @@ export function LiveStage({ match, s, name, className = '' }: { match: Match; s:
 
   const line = useMemo(() => (last ? commentary(s, match.events, name).at(-1)?.overs.flatMap((o) => o.lines).findLast((l) => l.ball) : undefined), [last, s, match.events, name])
   if (!on) return null
-  const told = show && !matchMedia('(prefers-reduced-motion: reduce)').matches ? tellAt(show.clip) + WIPE : 0
+  const still = matchMedia('(prefers-reduced-motion: reduce)').matches
+  const told = show && !still ? tellAt(show.clip) + WIPE : 0
+  // The scorer may choose the next batter only while the film is running.
+  const enters = show ? entersAt(show.clip) : null
+  const inn = s.innings.at(-1)
+  const fell = match.events.findIndex((e) => e.id === show?.id)
+  const chosen = match.events.slice(fell + 1).find((e) => e.type === 'batter')
+  const incoming = chosen?.type === 'batter' ? inn?.batters.find((x) => x.id === chosen.player) : undefined
   const duck = show?.clip.kind === 'out' && show.clip.duck
   return (
     <figure data-testid="live-stage" data-clip={show?.clip.kind ?? 'waiting'} className={`cut relative m-0 overflow-hidden border border-line bg-black ${className}`}>
@@ -92,6 +101,12 @@ export function LiveStage({ match, s, name, className = '' }: { match: Match; s:
       {show && line?.ball && (
         <p key={show.id} aria-hidden className="pointer-events-none absolute inset-x-0 top-[9%] text-center">
           <span className={`title inline-block animate-[call-in_1.45s_both] text-[clamp(3rem,17vw,7rem)] leading-none ${COLOR[line.ball.tone]}`} style={{ animationDelay: `${told}s`, WebkitTextStroke: '0.05em #000', paintOrder: 'stroke fill', filter: 'drop-shadow(0 3px 0 #000)' }}>{duck ? 'Duck!' : line.call}</span>
+        </p>
+      )}
+      {show && enters !== null && !still && (
+        <p key={`${show.id}-next`} className="pointer-events-none absolute inset-x-0 top-[3%] animate-[fade-late_.4s_both] text-center" style={{ animationDelay: `${enters + WIPE + 0.45}s` }}>
+          <span className="block text-xs font-bold text-gold sm:text-sm">New batter</span>
+          {incoming && <span className="title block px-4 text-[clamp(1.5rem,7.5vw,3.25rem)] leading-none text-cream [text-shadow:0_2px_0_#000]">{name(incoming.id)}</span>}
         </p>
       )}
       <figcaption className="border-t border-line bg-pit px-3 py-2.5 text-sm font-semibold">
