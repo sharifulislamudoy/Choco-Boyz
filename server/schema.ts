@@ -75,6 +75,11 @@ export const settings = pgTable('settings', {
   updatedAt: touched(),
 }, (t) => [index('settings_updated').on(t.updatedAt)])
 
+export const counters = pgTable('counters', {
+  key: text('key').primaryKey(),
+  count: bigint('count', { mode: 'number' }).notNull(),
+})
+
 export const rateLimits = pgTable('rate_limits', {
   key: text('key').primaryKey(),
   count: integer('count').notNull(),

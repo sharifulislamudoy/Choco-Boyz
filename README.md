@@ -67,7 +67,18 @@ Without this step viewers are about 5 seconds behind. With it, a ball shows on e
 
 If the live server is ever down, nothing is lost: phones go back to asking every 5 seconds.
 
-### 6. Google Search
+### 6. Visit counter and Telegram
+
+Every opening of the site is counted, and the total stands at the top next to the eye. To also get a Telegram message each time:
+
+1. In Telegram, open **@BotFather**, send `/newbot` and choose a name. It answers with the bot's token.
+2. Open your new bot and press **Start**. A bot cannot write to you before that.
+3. Open **@userinfobot** and press **Start**. It answers with your ID, a number.
+4. In Vercel add `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID`, then redeploy.
+
+Search engine robots are not counted, and neither are more than 30 visits a minute from one connection.
+
+### 7. Google Search
 
 1. Open [Search Console](https://search.google.com/search-console), choose **URL prefix** and enter the site's address.
 2. Choose **HTML tag**. Copy the tag into Vercel as `GOOGLE_SITE_VERIFICATION`, redeploy, then press **Verify**.
@@ -78,7 +89,7 @@ Every shared photo gets its own page under `/photos` and is added to the sitemap
 
 With your own domain, also set `SITE_URL` to it.
 
-### 7. Install on a phone
+### 8. Install on a phone
 
 - **Android (Chrome):** press **Install App**.
 - **iPhone (Safari):** press **Install App** and follow the steps: Share → Add to Home Screen. Apple does not let websites install with one button.

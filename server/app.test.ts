@@ -14,6 +14,7 @@ const HASH = hashPasscode('friday-night')
 let app: ReturnType<typeof createApp>
 let cookie = ''
 let hostDown = false
+const told: string[] = []
 const removed: string[] = []
 const call = async (method: string, path: string, json?: unknown, opts: { auth?: boolean; ip?: string } = {}) => {
   const res = await app.request(`/api${path}`, {
@@ -37,7 +38,7 @@ const stored = async (id: string) => (await call('GET', '/bootstrap')).body.matc
 beforeAll(async () => {
   const db = drizzle(new PGlite(), { schema })
   await migrate(db, { migrationsFolder: 'drizzle' })
-  app = createApp({ db: db as unknown as Db, passcodeHash: HASH, sessionSecret: SECRET, secureCookies: true, site: 'https://cb.example', remove: async (_c, url) => { if (hostDown) throw new Error('down'); removed.push(url) }, cloudinary: { cloud: 'c', key: 'k', secret: 's' }, upload: async (_c, kind, id) => `https://res.cloudinary.com/c/${kind}/${id}.webp` })
+  app = createApp({ db: db as unknown as Db, passcodeHash: HASH, sessionSecret: SECRET, secureCookies: true, telegram: { token: 't', chat: '1' }, notify: async (_c, text) => { told.push(text) }, site: 'https://cb.example', remove: async (_c, url) => { if (hostDown) throw new Error('down'); removed.push(url) }, cloudinary: { cloud: 'c', key: 'k', secret: 's' }, upload: async (_c, kind, id) => `https://res.cloudinary.com/c/${kind}/${id}.webp` })
   const res = await call('POST', '/login', { passcode: 'friday-night' })
   expect(res.status).toBe(200)
   const set = res.headers.get('set-cookie')!
@@ -72,7 +73,7 @@ describe('access', () => {
   })
   it('answers "not configured" without a database', async () => {
     const bare = createApp({ db: null, passcodeHash: undefined, sessionSecret: undefined, cloudinary: null, secureCookies: true })
-    expect(await (await bare.request('/api/health')).json()).toEqual({ database: false, photos: false, loggedIn: false, live: null })
+    expect(await (await bare.request('/api/health')).json()).toEqual({ database: false, photos: false, loggedIn: false, live: null, telegram: false })
     expect((await bare.request('/api/bootstrap')).status).toBe(501)
   })
 })
@@ -161,6 +162,22 @@ describe('search pages', () => {
     const after = (await call('GET', '/bootstrap')).body
     expect(find(after.moments, pic)).toMatchObject({ deleted: true, photo: '' })
     expect(find(after.matches, id)).toMatchObject({ events: [] })
+  })
+  it('counts every visit, tells Telegram, and leaves out robots and floods', async () => {
+    const visit = (json: unknown, ip: string) => call('POST', '/visits', json, { auth: false, ip })
+    expect((await visit({ page: '/' }, '9.9.9.1')).body).toEqual({ count: 1 })
+    expect((await visit({ page: '/rankings' }, '9.9.9.1')).body).toEqual({ count: 2 })
+    expect((await visit({ page: '/<b>buy this</b>' }, '9.9.9.2')).body).toEqual({ count: 3 })
+    expect(told).toHaveLength(3)
+    expect(told[1]).toMatch(/Page: \/rankings\nTime: .+ \(Dhaka\)\nTotal visits: 2$/)
+    expect(told[2]).toContain('Page: Home')
+    const agent = async (ua: string) => (await app.request('/api/visits', { method: 'POST', headers: { 'content-type': 'application/json', 'user-agent': ua, 'x-real-ip': '9.9.9.3' }, body: '{"page":"/"}' })).json()
+    expect(await agent('Mozilla/5.0 (compatible; Googlebot/2.1)')).toEqual({ count: 3 })
+    expect(await agent('Mozilla/5.0 (Linux; Android 11; CUBOT X50)')).toEqual({ count: 4 })
+    for (let i = 0; i < 35; i++) await visit({ page: '/' }, '9.9.9.4')
+    expect((await visit({ page: '/' }, '9.9.9.5')).body).toEqual({ count: 35 })
+    expect(told).toHaveLength(35)
+    expect((await call('GET', '/health')).body.telegram).toBe(true)
   })
   it('gives every photo a page and a sitemap entry, and drops deleted ones', async () => {
     const id = randomUUID()
