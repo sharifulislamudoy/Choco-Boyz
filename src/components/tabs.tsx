@@ -1,9 +1,10 @@
 import * as m from 'framer-motion/m'
-import { CircleUser, House, Images, Settings as Gear, Swords, Trophy } from 'lucide-react'
+import { CircleUser, Eye, House, Images, Settings as Gear, Swords, Trophy } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link, Outlet, useLocation } from 'react-router'
 import { useMatches } from '../lib/data'
 import { useLivePoll } from '../lib/useLive'
+import { useVisits } from '../lib/visits'
 import { InstallButton } from './shell'
 import { buttonClass, cx } from './ui'
 
@@ -43,6 +44,17 @@ function BottomNav() {
   )
 }
 
+function VisitCount() {
+  const total = useVisits((s) => s.total)
+  if (total === null) return null
+  const exact = total.toLocaleString('en-US')
+  return (
+    <p title={`${exact} total visits`} className="num flex shrink-0 flex-col items-center text-xs font-semibold leading-tight text-gold xl:flex-row xl:gap-1.5 xl:rounded-full xl:border xl:border-line xl:px-2.5 xl:py-1">
+      <Eye aria-hidden size={14} /><span aria-hidden>{total < 10_000 ? exact : total.toLocaleString('en-US', { notation: 'compact', maximumFractionDigits: 1 })}</span><span className="sr-only">{exact} total visits</span>
+    </p>
+  )
+}
+
 /** The five main pages: shared header, one page at a time. */
 export function TabPages() {
   const { pathname } = useLocation()
@@ -55,14 +67,15 @@ export function TabPages() {
       <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-bright focus:p-3 focus:text-black">Skip to content</a>
       <header className="sticky top-0 z-30 border-b border-line bg-black pt-[env(safe-area-inset-top)]">
         <div className="wrap-x flex min-h-16 items-center gap-2">
-          <Link to="/" aria-label="Choco Boyz, home" className="mr-auto flex items-center gap-2.5"><img src="/brand/cb-sm.webp" alt="" width={46} height={46} /><span className="title hidden text-2xl min-[420px]:block">Choco Boyz</span></Link>
+          <Link to="/" aria-label="Choco Boyz, home" className="flex shrink-0 items-center gap-2.5"><img src="/brand/cb-sm.webp" alt="" width={46} height={46} className="shrink-0" /><span className="title hidden whitespace-nowrap text-2xl sm:block">Choco Boyz</span></Link>
+          <div className="mr-auto"><VisitCount /></div>
           <nav aria-label="Main" className="hidden lg:block"><ul className="flex">{TABS.map((t) => {
             const { on, ...link } = tab(t)
-            return <li key={t.to}><Link {...link} className={cx('relative flex min-h-16 items-center px-3.5 font-semibold', on ? 'text-bright' : 'text-dim hover:text-cream')}>{t.label}{on && <m.span layoutId="top-tab" aria-hidden className="gold-metal absolute inset-x-3 bottom-0 h-0.75 rounded-t" />}</Link></li>
+            return <li key={t.to}><Link {...link} className={cx('relative flex min-h-16 items-center px-2.5 font-semibold xl:px-3.5', on ? 'text-bright' : 'text-dim hover:text-cream')}>{t.label}{on && <m.span layoutId="top-tab" aria-hidden className="gold-metal absolute inset-x-3 bottom-0 h-0.75 rounded-t" />}</Link></li>
           })}</ul></nav>
-          <Link to="/settings" aria-label="Settings" className="grid size-12 place-items-center text-dim hover:text-cream"><Gear aria-hidden size={22} /></Link>
+          <Link to="/settings" aria-label="Settings" className="-mx-2 grid size-12 shrink-0 place-items-center text-dim hover:text-cream"><Gear aria-hidden size={22} /></Link>
           <InstallButton short className="px-3.5" />
-          <Link to="/start" className={buttonClass('gold', 'px-4')}>Start Match</Link>
+          <Link to="/start" className={buttonClass('gold', 'px-3 min-[350px]:whitespace-nowrap min-[350px]:px-3.5 sm:px-4')}>Start Match</Link>
         </div>
       </header>
       <main id="content" className="flex flex-1 flex-col">

@@ -69,5 +69,7 @@ export const momentSchema = z.strictObject({
 export const likesSchema = z.strictObject({ likes: z.array(z.strictObject({ id, momentId: id })).min(1).max(50) })
 export const settingSchema = z.strictObject({ value: rules })
 export const photoSchema = z.strictObject({ id: z.string().regex(/^[\w-]{1,80}$/), kind: z.enum(['players', 'moments']), data: z.string().max(2_800_000) })
+/** The page that was opened first, as a plain path. */
+export const visitSchema = z.object({ page: z.string().regex(/^\/[\w/-]{0,120}$/).catch('/') })
 export const loginSchema = z.strictObject({ passcode: z.string().min(1).max(200) })
 export { id as idSchema }

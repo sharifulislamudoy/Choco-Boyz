@@ -11,6 +11,7 @@ import { addPages } from './pages.js'
 import { type CloudinaryConfig, readImage, removePhoto, uploadPhoto } from './photos.js'
 import * as t from './schema.js'
 import { siteUrl } from './site.js'
+import { sendTelegram, type TelegramConfig } from './telegram.js'
 import * as v from './validation.js'
 
 export type Db = PgDatabase<PgQueryResultHKT, typeof t>
@@ -28,9 +29,14 @@ export interface AppConfig {
   upload?: typeof uploadPhoto
   remove?: typeof removePhoto
   live?: LiveConfig | null
+  /** Gets a message about every visit. */
+  telegram?: TelegramConfig | null
+  notify?: typeof sendTelegram
 }
 
 const COOKIE = 'cb_session'
+// CUBOT is a brand of phones.
+const ROBOT = /(?<!cu)bot|crawl|spider|slurp|preview|lighthouse|headless|facebookexternalhit/i
 const LIVE_WINDOW = 12 * 60 * 60 * 1000
 
 export function createApp(cfg: AppConfig) {
@@ -118,7 +124,24 @@ export function createApp(cfg: AppConfig) {
   })
   app.notFound((c) => c.json({ error: 'not_found' }, 404))
 
-  app.get('/health', (c) => c.json({ database: ready, photos: ready && !!cfg.cloudinary, loggedIn: loggedIn(c), live: cfg.live?.socket ?? null }))
+  app.get('/health', (c) => c.json({ database: ready, photos: ready && !!cfg.cloudinary, loggedIn: loggedIn(c), live: cfg.live?.socket ?? null, telegram: !!cfg.telegram }))
+
+  /** Counts every time the site is opened, repeat visits included, and returns the total. */
+  app.post('/visits', needDb, async (c) => {
+    const { page } = await parse(c, v.visitSchema)
+    if (ROBOT.test(c.req.header('user-agent') ?? '') || await limited(c, 'visits', 30, 60)) {
+      const [row] = await db.select({ count: t.counters.count }).from(t.counters).where(eq(t.counters.key, 'visits'))
+      return c.json({ count: row?.count ?? 0 })
+    }
+    const [row] = await db.insert(t.counters).values({ key: 'visits', count: 1 })
+      .onConflictDoUpdate({ target: t.counters.key, set: { count: sql`${t.counters.count} + 1` } }).returning({ count: t.counters.count })
+    const total = row!.count
+    if (cfg.telegram) {
+      const time = new Date().toLocaleString('en-GB', { timeZone: 'Asia/Dhaka', dateStyle: 'medium', timeStyle: 'short' })
+      await (cfg.notify ?? sendTelegram)(cfg.telegram, `🏏 Someone is visiting Choco Boyz\n\nPage: ${page === '/' ? 'Home' : page}\nTime: ${time} (Dhaka)\nTotal visits: ${total.toLocaleString('en-US')}`)
+    }
+    return c.json({ count: total })
+  })
 
   app.post('/login', needDb, async (c) => {
     if (await limited(c, 'login', 10, 900)) return c.json({ error: 'slow_down' }, 429)
