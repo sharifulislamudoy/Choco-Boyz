@@ -69,7 +69,7 @@ If the live server is ever down, nothing is lost: phones go back to asking every
 
 ### 6. Visit counter and Telegram
 
-Every opening of the site is counted, and the total stands at the top next to the eye. To also get a Telegram message each time:
+Every opening of the site is counted, and the total stands on the home page. To also get a Telegram message each time:
 
 1. In Telegram, open **@BotFather**, send `/newbot` and choose a name. It answers with the bot's token.
 2. Open your new bot and press **Start**. A bot cannot write to you before that.

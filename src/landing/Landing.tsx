@@ -1,4 +1,4 @@
-import { Play } from 'lucide-react'
+import { Eye, Play } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { InstallButton, SyncBadge } from '../components/shell'
@@ -7,6 +7,8 @@ import { currentInnings, formatOvers } from '../engine'
 import { stateOf, useMatches, usePlayers } from '../lib/data'
 import type { Match } from '../lib/db'
 import { isScorer } from '../lib/matchStore'
+import { useVisits } from '../lib/visits'
+import { afterIntro } from '../intro/state'
 import { LiveStage } from '../live/LiveStage'
 import { HeroBall } from './HeroBall'
 
@@ -23,7 +25,8 @@ export function Landing() {
           <div className="relative text-center md:text-left">
             <h1 className="title gold-text pb-2 text-[clamp(4.6rem,23vw,8rem)] leading-[0.82]! md:text-[clamp(7rem,13.5vw,12.5rem)]">Choco{' '}<br />Boyz</h1>
             <p className="mt-3 text-lg font-semibold md:text-xl">Every Friday. One Pitch. No Mercy.</p>
-            <div className="mt-6 flex flex-wrap justify-center gap-2 md:justify-start md:gap-3">
+            <VisitCount />
+            <div className="mt-4 flex flex-wrap justify-center gap-2 md:justify-start md:gap-3">
               <Link to="/start" className={buttonClass('gold', 'min-h-14 px-4 sm:px-7 sm:text-lg')}><Play aria-hidden size={20} className="fill-black" />Start Match</Link>
               <InstallButton className="min-h-14 px-4 sm:px-5" />
             </div>
@@ -39,6 +42,40 @@ export function Landing() {
         </div>
       </footer>
     </>
+  )
+}
+
+/** How often the site was opened. Its place is kept free, so nothing jumps when the number arrives. */
+function VisitCount() {
+  const total = useVisits((s) => s.total)
+  const [shown, setShown] = useState(0)
+  useEffect(() => {
+    if (total === null) return
+    let raf = 0, gone = false
+    const quick = matchMedia('(prefers-reduced-motion: reduce)').matches
+    void afterIntro.then(() => {
+      if (gone) return
+      const start = performance.now()
+      const step = (now: number) => {
+        const k = quick ? 1 : Math.min(1, Math.max(0, (now - start) / 1100))
+        setShown(Math.round(total * (1 - (1 - k) ** 3)))
+        if (k < 1) raf = requestAnimationFrame(step)
+      }
+      raf = requestAnimationFrame(step)
+    })
+    return () => { gone = true; cancelAnimationFrame(raf) }
+  }, [total])
+  return (
+    <div className="mt-4 flex min-h-12 justify-center md:min-h-14 md:justify-start">
+      {total !== null && (
+        <p className="flex animate-[fade-late_.5s_both] items-center gap-3">
+          <span aria-hidden className="gold-metal grid size-12 shrink-0 place-items-center rounded-full text-black md:size-14"><Eye className="size-6 md:size-7" strokeWidth={2.3} /></span>
+          <span aria-hidden className="title num gold-text text-5xl md:text-6xl">{shown.toLocaleString('en-US')}</span>
+          <span aria-hidden className="text-left font-semibold leading-tight text-dim">{total === 1 ? 'visit' : 'visits'}<br />so far</span>
+          <span className="sr-only">{total.toLocaleString('en-US')} visits so far</span>
+        </p>
+      )}
+    </div>
   )
 }
 
